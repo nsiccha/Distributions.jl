@@ -300,6 +300,8 @@ function logcdf(d::Truncated, x::Real)
         logcdf_x = logcdf(d0, x)
         (logcdf_x - d.logtp) + _log1mexp_ratio(d.loglcdf, logcdf_x)
     end
+    # next to a bound, rounding can leave the log probability slightly above zero
+    result = min(result, zero(result))
     # Special cases for values outside of the support to avoid e.g. NaN issues with `Binomial`
     return if d.lower !== nothing && x < d.lower
         oftype(result, -Inf)
@@ -308,6 +310,19 @@ function logcdf(d::Truncated, x::Real)
     else
         result
     end
+end
+
+# Whether all of the mass of a truncation with a lower bound lies above `x`, so that
+# P(X > x | lower ≤ X ≤ upper) is exactly one. That holds below the lower bound, and at the
+# lower bound unless the distribution has mass there: as in `_logcdf_noninclusive`, only a
+# discrete distribution is taken to have mass at a point, and it has none at a bound outside
+# its support. Returning one there, instead of the ratio of two tail probabilities that are
+# equal up to rounding, keeps `ccdf` from falling short of one and `logccdf` from exceeding
+# zero at the bound.
+_below_mass(d::Truncated, x::Real) = _below_mass(d.untruncated, d.lower, x)
+_below_mass(::UnivariateDistribution, lower::Real, x::Real) = x <= lower
+function _below_mass(d0::DiscreteUnivariateDistribution, lower::Real, x::Real)
+    return x < lower || (x == lower && !insupport(d0, lower))
 end
 
 function ccdf(d::Truncated, x::Real)
@@ -325,9 +340,7 @@ function ccdf(d::Truncated, x::Real)
     end
     result = clamp(result, 0, 1)
     # Special cases for values outside of the support to avoid e.g. NaN issues with `Binomial`
-    # (at `x == lower` the result is P(X > lower | lower ≤ X ≤ upper), which is less than one
-    # for a discrete distribution)
-    return if d.lower !== nothing && x < d.lower
+    return if d.lower !== nothing && _below_mass(d, x)
         one(result)
     elseif d.upper !== nothing && x > d.upper
         zero(result)
@@ -349,10 +362,10 @@ function logccdf(d::Truncated, x::Real)
         logccdf_x = logccdf(d0, x)
         (logccdf_x - d.logtp) + _log1mexp_ratio(_logccdf_upper(d), logccdf_x)
     end
+    # next to a bound, rounding can leave the log probability slightly above zero
+    result = min(result, zero(result))
     # Special cases for values outside of the support to avoid e.g. NaN issues with `Binomial`
-    # (at `x == lower` the result is P(X > lower | lower ≤ X ≤ upper), which is less than one
-    # for a discrete distribution)
-    return if d.lower !== nothing && x < d.lower
+    return if d.lower !== nothing && _below_mass(d, x)
         zero(result)
     elseif d.upper !== nothing && x > d.upper
         oftype(result, -Inf)

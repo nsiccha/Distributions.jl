@@ -232,13 +232,62 @@ end
     μ, σ, lower, upper = 2.122039143928797, 0.07327367710864985, 1.9521656132878236, 2.8274429454898398
     dist = truncated(Normal(μ, σ); lower = lower, upper = upper)
     @test @inferred(cdf(dist, 2.82)) === 1.0
-    # P(X > 2.82 | lower ≤ X ≤ upper) is about 4.6e-22, not zero: the upper tail is evaluated from
+    # P(X > 2.82 | lower ≤ X ≤ upper) is about 5.2e-22, not zero: the upper tail is evaluated from
     # P(X > x), which does not round to zero the way 1 - P(X ≤ x) does
     ccdf_ref = setprecision(BigFloat, 256) do
         Q(x) = erfc((big(x) - big(μ)) / (big(σ) * sqrt(big(2)))) / 2
         (Q(2.82) - Q(upper)) / (Q(lower) - Q(upper))
     end
     @test @inferred(ccdf(dist, 2.82)) ≈ Float64(ccdf_ref) rtol=1e-12
+end
+
+@testset "ccdf at the lower bound" begin
+    # A distribution without mass at the lower bound has P(X > lower | lower ≤ X ≤ upper) = 1.
+    # The ratio of the two tail probabilities that gives the values above the bound equals one
+    # only up to rounding there: it can fall short of one, and its logarithm can exceed zero.
+    # The values at the bound are therefore exact.
+    @testset "$d" for d in (
+        truncated(Normal(); lower=-30.0), truncated(Normal(); lower=-1.0),
+        truncated(Normal(); lower=1.0), truncated(Normal(); lower=3.0),
+        truncated(Normal(); lower=10.0), truncated(Normal(); lower=30.0),
+        truncated(Normal(), 8.0, 9.0),
+        truncated(Normal(), -1.0, 2.0), truncated(Normal(), -0.3, 0.1),
+        truncated(Normal(), 20.0, 40.0), truncated(LogNormal(), 5.0, 50.0),
+        truncated(Beta(2.0, 5.0), 0.2, 0.7), truncated(TDist(3.0), 4.0, 6.0),
+        truncated(Cauchy(); lower=100.0), truncated(Normal(0.0f0, 1.0f0); lower=3.0f0),
+        # discrete distributions whose lower bound is not a point of their support
+        truncated(Poisson(2.0); lower=1.5), truncated(Binomial(10, 0.3), 2.5, 7.5),
+    )
+        l = d.lower
+        @test @inferred(ccdf(d, l)) == 1
+        @test @inferred(logccdf(d, l)) == 0
+        @test ccdf(d, prevfloat(l)) == 1
+        @test logccdf(d, prevfloat(l)) == 0
+        # next to the bounds the values stay probabilities
+        xs = if d.untruncated isa DiscreteUnivariateDistribution
+            float.(minimum(d):min(maximum(d), minimum(d) + 10))
+        else
+            ks = (1, 2, 5, 17, 100, 10_000)
+            u = d.upper
+            vcat([nextfloat(l, k) for k in ks], u === nothing ? typeof(l)[] : [prevfloat(u, k) for k in ks])
+        end
+        for x in xs
+            @test 0 <= ccdf(d, x) <= 1
+            @test 0 <= cdf(d, x) <= 1
+            @test logccdf(d, x) <= 0
+            @test logcdf(d, x) <= 0
+        end
+    end
+
+    # a discrete distribution keeps its mass at the lower bound out of the strict upper tail
+    p = Poisson(2.0)
+    d = truncated(p; lower=2)
+    ref = ccdf(p, 2) / ccdf(p, 1)
+    @test ref < 1
+    @test ccdf(d, 2) ≈ ref
+    @test logccdf(d, 2) ≈ log(ref)
+    @test ccdf(d, 1) === 1.0
+    @test logccdf(d, 1) === 0.0
 end
 
 @testset "distribution functions, quantiles and samples in deep tails" begin
