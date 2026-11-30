@@ -3,14 +3,14 @@
   "line": {
     "repo": "nsiccha/Distributions.jl",
     "ref": "dogfood",
-    "sha": "3ab0627555e372090a9229abdf0feda27038cd42"
+    "sha": "b50af1c1652f9524d3b0a84411608e8de454ad0b"
   },
   "upstream": {
     "repo": "JuliaStats/Distributions.jl",
     "ref": "master",
     "sha": "f530f1b2b5e4a5548c331bf54271e3620f7dc975"
   },
-  "prepared_at": "2026-11-28T13:20:24Z",
+  "prepared_at": "2026-11-30T07:44:53Z",
   "problems": [
     {
       "id": "dirichlet-multinomial-support",
@@ -329,6 +329,77 @@
           ],
           "result": "passed",
           "detail": "Reproduced the reported upstream behavior at f530f1b2b5e4. On dogfood 3ab0627555e3, all 3 checks for this example passed."
+        }
+      ]
+    },
+    {
+      "id": "far-gamma-log-tails",
+      "role": "regression",
+      "title": "The far log tails of the gamma family throw for shapes above 51",
+      "summary": "With a registered SpecialFunctions release (2.9.2 or earlier), `logccdf(Gamma(100.0), 1e5)` throws an ArgumentError instead of returning -99219.35359385707, and so do `logccdf` of Erlang, Chisq and Chi and `logcdf` of InverseGamma and Poisson once the tail probability underflows. The defect and its fix are in SpecialFunctions. This entry takes SpecialFunctions from the fork that carries the fix, through `[sources]`, and adds regression tests for the seven entry points.",
+      "repairs": [],
+      "upstream_refs": [
+        {
+          "url": "https://github.com/JuliaMath/SpecialFunctions.jl/issues/567",
+          "relation": "reports"
+        }
+      ],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "b50af1c1652f9524d3b0a84411608e8de454ad0b",
+            "title": "Test the far gamma-family log tails against the SpecialFunctions fork",
+            "original": [
+              "b50af1c1652f9524d3b0a84411608e8de454ad0b"
+            ]
+          }
+        ],
+        "why_together": "One commit holds the `[sources]` entry that selects the fixed SpecialFunctions and the tests that need it. The `[sources]` entry serves this fork only and is not meant for upstream. The tests can go upstream, without their broken marker, once a SpecialFunctions release carries the fix."
+      },
+      "depends_on": [
+        "nsiccha/SpecialFunctions.jl#upper-incomplete-gamma"
+      ],
+      "requires": [
+        {
+          "name": "SpecialFunctions with the upper incomplete gamma fix",
+          "repo": "nsiccha/SpecialFunctions.jl",
+          "sha": "a7133884455881761321f4aa161aad0c68d42f5c",
+          "why": "The `dogfood` branch of the SpecialFunctions fork, which Pkg selects through `[sources]` from Julia 1.11 on (measured with Julia 1.12.7 and 1.13.4). Julia 1.10 ignores `[sources]` and resolves the registered release, where the seven new tests are reported as broken."
+        }
+      ],
+      "validation": [
+        {
+          "base": "f530f1b2b5e4a5548c331bf54271e3620f7dc975",
+          "julia": "1.13.4",
+          "bounds": "default",
+          "tests": [
+            "test/aqua.jl",
+            "test/univariates.jl (Gamma, Erlang, Chisq, Chi, InverseGamma, Poisson)",
+            "test/univariate/discrete/poisson.jl",
+            "test/univariate/continuous/chi.jl",
+            "test/univariate/continuous/chisq.jl",
+            "test/univariate/continuous/erlang.jl",
+            "test/univariate/continuous/gamma.jl"
+          ],
+          "result": "passed",
+          "detail": "488,328 of 488,328 checks passed on dogfood b50af1c1652f, none broken. Pkg.test resolved SpecialFunctions 2.9.2 from the `dogfood` branch of nsiccha/SpecialFunctions.jl (commit a7133884, tree 698ebd93) through `[sources]`. All 51 checks of test/univariate/continuous/gamma.jl passed, the 9 new ones included."
+        },
+        {
+          "base": "f530f1b2b5e4a5548c331bf54271e3620f7dc975",
+          "julia": "1.10.12",
+          "bounds": "forced",
+          "tests": [
+            "test/aqua.jl",
+            "test/univariates.jl (Gamma, Erlang, Chisq, Chi, InverseGamma, Poisson)",
+            "test/univariate/discrete/poisson.jl",
+            "test/univariate/continuous/chi.jl",
+            "test/univariate/continuous/chisq.jl",
+            "test/univariate/continuous/erlang.jl",
+            "test/univariate/continuous/gamma.jl"
+          ],
+          "result": "passed",
+          "detail": "488,321 of 488,328 checks passed and 7 were reported as broken on dogfood b50af1c1652f, as intended. Julia 1.10 ignores `[sources]`, so Pkg.test resolved the registered SpecialFunctions 2.9.2 (tree d1a08b3c), whose `loggamma(52.0, 1e3)` throws. The 7 broken checks are the new far-tail tests; the 2 new controls passed."
         }
       ]
     }
