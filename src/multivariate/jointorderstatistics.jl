@@ -101,7 +101,7 @@ function _showparams(io::IO, d::JointOrderStatistics)
     _showsection(io, "Order", (; d.n, d.ranks))
 end
 
-function logpdf(d::JointOrderStatistics, x::AbstractVector{<:Real})
+function _logpdf(d::JointOrderStatistics, x::AbstractVector{<:Real})
     n = d.n
     ranks = d.ranks
     lp = loglikelihood(d.dist, x)

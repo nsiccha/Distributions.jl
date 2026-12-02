@@ -107,6 +107,7 @@ const tests = [
     "univariate/continuous/tdist",
     "univariate/orderstatistic",
     "multivariate/jointorderstatistics",
+    "multivariate/jointorderstatistics_shape",
     "multivariate/product",
     "eachvariate",
     "univariate/continuous/triangular",
