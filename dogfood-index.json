@@ -3,14 +3,14 @@
   "line": {
     "repo": "nsiccha/Distributions.jl",
     "ref": "dogfood",
-    "sha": "b50af1c1652f9524d3b0a84411608e8de454ad0b"
+    "sha": "86db87cf8467e505debbddfb44f3af1a2fcf04b2"
   },
   "upstream": {
     "repo": "JuliaStats/Distributions.jl",
     "ref": "master",
     "sha": "f530f1b2b5e4a5548c331bf54271e3620f7dc975"
   },
-  "prepared_at": "2026-11-30T07:44:53Z",
+  "prepared_at": "2026-12-02T13:08:57Z",
   "problems": [
     {
       "id": "dirichlet-multinomial-support",
@@ -400,6 +400,76 @@
           ],
           "result": "passed",
           "detail": "488,321 of 488,328 checks passed and 7 were reported as broken on dogfood b50af1c1652f, as intended. Julia 1.10 ignores `[sources]`, so Pkg.test resolved the registered SpecialFunctions 2.9.2 (tree d1a08b3c), whose `loggamma(52.0, 1e3)` throws. The 7 broken checks are the new far-tail tests; the 2 new controls passed."
+        }
+      ]
+    },
+    {
+      "id": "categorical-stats-mutation",
+      "role": "fix",
+      "title": "Fitting a Categorical overwrites its sufficient statistics",
+      "summary": "fit_mle(Categorical, ss) normalizes the saved count vector in place, destroying counts needed for later use. A rejected all-zero fit also leaves the counts as NaN.",
+      "repairs": [],
+      "upstream_refs": [],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "f6d1d37029caa4a647f5da50dfce87d8ef16669c",
+            "title": "Preserve categorical sufficient statistics when fitting",
+            "original": [
+              "f6d1d37029caa4a647f5da50dfce87d8ef16669c"
+            ]
+          }
+        ],
+        "why_together": "One independent implementation change, its deterministic regression file, and registration in the package test runner."
+      },
+      "depends_on": [],
+      "requires": [],
+      "validation": [
+        {
+          "base": "b50af1c1652f9524d3b0a84411608e8de454ad0b",
+          "julia": "1.10.12",
+          "bounds": "forced",
+          "tests": [
+            "test/univariate/discrete/categorical_stats.jl"
+          ],
+          "result": "passed",
+          "detail": "Julia 1.10.12 with forced bounds on f6d1d37: 28 new regression checks, 30 existing categorical fitting checks and 12 baseline controls passed. The original constructor already copies the fitted probabilities. Copying before normalization adds one vector allocation (8320 bytes for 1024 categories); no general speed preservation claim."
+        }
+      ]
+    },
+    {
+      "id": "joint-order-statistics-shape",
+      "role": "fix",
+      "title": "JointOrderStatistics logpdf accepts vectors of the wrong length",
+      "summary": "The specialized logpdf bypasses the common dimension check. It can return finite density for samples with too few or too many observations, while pdf rejects them.",
+      "repairs": [],
+      "upstream_refs": [],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "86db87cf8467e505debbddfb44f3af1a2fcf04b2",
+            "title": "Check JointOrderStatistics density input dimensions",
+            "original": [
+              "86db87cf8467e505debbddfb44f3af1a2fcf04b2"
+            ]
+          }
+        ],
+        "why_together": "One independent implementation change, its deterministic regression file, and registration in the package test runner."
+      },
+      "depends_on": [],
+      "requires": [],
+      "validation": [
+        {
+          "base": "b50af1c1652f9524d3b0a84411608e8de454ad0b",
+          "julia": "1.10.12",
+          "bounds": "forced",
+          "tests": [
+            "test/multivariate/jointorderstatistics_shape.jl"
+          ],
+          "result": "passed",
+          "detail": "Julia 1.10.12 with forced bounds on 86db87c: 148 new dimension/input tests, 66551 existing constructor/support/density checks (sampling block excluded), and 7 baseline controls passed. Valid results matched the old body; both versions allocate zero bytes for the tested full/partial rank calls."
         }
       ]
     }
