@@ -26,6 +26,7 @@ Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [sources]
 SpecialFunctions = {url = "https://github.com/nsiccha/SpecialFunctions.jl.git", rev = "dogfood"}
+StatsFuns = {url = "https://github.com/nsiccha/StatsFuns.jl.git", rev = "dogfood"}
 
 [extensions]
 DistributionsChainRulesCoreExt = "ChainRulesCore"

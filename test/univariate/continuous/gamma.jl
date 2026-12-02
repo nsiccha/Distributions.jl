@@ -38,9 +38,9 @@ import SpecialFunctions
         # including 2.9.2, `loggamma(a, x)` throws an `ArgumentError` for every shape
         # `a > 51` (JuliaMath/SpecialFunctions.jl#567). The fix is on the `dogfood`
         # branch of nsiccha/SpecialFunctions.jl, which `[sources]` in Project.toml
-        # selects. Julia 1.10 ignores `[sources]` and resolves the registered release,
-        # so the affected tests are broken exactly when the loaded SpecialFunctions
-        # still throws.
+        # selects. CI explicitly provisions these sources on Julia 1.10 too.
+        # An environment using the registry release still marks these tests broken
+        # exactly when its loaded SpecialFunctions throws.
         sf_fixed = try
             SpecialFunctions.loggamma(52.0, 1e3)
             true
@@ -65,5 +65,18 @@ import SpecialFunctions
         # tail probability that does not underflow.
         @test logccdf(Gamma(51.0), 1e5) ≈ -99572.83099358322 rtol = 1e-12
         @test logccdf(Gamma(100.0), 150.0) ≈ -12.036407454461646 rtol = 1e-12
+    end
+
+    @testset "extreme log tails" begin
+        # Q(1, x) = exp(-x): the continued fraction must not form x^2
+        # or use an absolute convergence tolerance that underflows.
+        for x in (1e155, 1e200, 1e308, floatmax(Float64))
+            @test logccdf(Gamma(1.0), x) ≈ -x rtol = 1e-12
+            @test logccdf(Erlang(1, 1.0), x) ≈ -x rtol = 1e-12
+        end
+        # 1 / (1 / floatmax(Float64)) overflows because of subnormal rounding.
+        for x in (1e155, 1e200, 1e308)
+            @test logcdf(InverseGamma(1.0, 1.0), inv(x)) ≈ -x rtol = 1e-12
+        end
     end
 end
