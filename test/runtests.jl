@@ -36,6 +36,7 @@ const tests = [
     "sparseconnectivitytracer", # extra file compared to /src
     "samplers",
     "univariate/discrete/categorical",
+    "univariate/discrete/categorical_stats",
     "univariates",
     "univariate/continuous", # extra file compared to /src
     "edgecases", # extra file compared to /src

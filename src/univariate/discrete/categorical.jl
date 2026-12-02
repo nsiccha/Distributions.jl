@@ -167,7 +167,7 @@ suffstats(::Type{<:Categorical}, data::CategoricalData, w::AbstractArray{Float64
 # Model fitting
 
 function fit_mle(::Type{<:Categorical}, ss::CategoricalStats)
-    Categorical(normalize!(ss.h, 1))
+    Categorical(normalize!(copy(ss.h), 1))
 end
 
 function fit_mle(::Type{<:Categorical}, k::Integer, x::AbstractArray{T}) where T<:Integer
