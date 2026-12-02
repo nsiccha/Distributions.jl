@@ -3,14 +3,14 @@
   "line": {
     "repo": "nsiccha/Distributions.jl",
     "ref": "dogfood",
-    "sha": "86db87cf8467e505debbddfb44f3af1a2fcf04b2"
+    "sha": "42eb27aeeb9c6da302eb81a3e9bfb77bac25c419"
   },
   "upstream": {
     "repo": "JuliaStats/Distributions.jl",
     "ref": "master",
     "sha": "f530f1b2b5e4a5548c331bf54271e3620f7dc975"
   },
-  "prepared_at": "2026-12-02T13:08:57Z",
+  "prepared_at": "2026-12-02T16:20:19Z",
   "problems": [
     {
       "id": "dirichlet-multinomial-support",
@@ -336,7 +336,7 @@
       "id": "far-gamma-log-tails",
       "role": "regression",
       "title": "The far log tails of the gamma family throw for shapes above 51",
-      "summary": "With a registered SpecialFunctions release (2.9.2 or earlier), `logccdf(Gamma(100.0), 1e5)` throws an ArgumentError instead of returning -99219.35359385707, and so do `logccdf` of Erlang, Chisq and Chi and `logcdf` of InverseGamma and Poisson once the tail probability underflows. The defect and its fix are in SpecialFunctions. This entry takes SpecialFunctions from the fork that carries the fix, through `[sources]`, and adds regression tests for the seven entry points.",
+      "summary": "With a registered SpecialFunctions release (2.9.2 or earlier), `logccdf(Gamma(100.0), 1e5)` throws an ArgumentError instead of returning -99219.35359385707, and so do `logccdf` of Erlang, Chisq and Chi and `logcdf` of InverseGamma and Poisson once the tail probability underflows. The defect and its fix are in SpecialFunctions. This entry takes SpecialFunctions from the fork that carries the fix, through `[sources]`, and adds regression tests for the seven entry points. The integration also covers nontermination of the old fork continued fraction at huge finite arguments and explicitly provisions maintained sources in CI, including Julia 1.10.",
       "repairs": [],
       "upstream_refs": [
         {
@@ -353,9 +353,16 @@
             "original": [
               "b50af1c1652f9524d3b0a84411608e8de454ad0b"
             ]
+          },
+          {
+            "sha": "42eb27aeeb9c6da302eb81a3e9bfb77bac25c419",
+            "title": "Exercise maintained numerical forks across CI environments",
+            "original": [
+              "42eb27aeeb9c6da302eb81a3e9bfb77bac25c419"
+            ]
           }
         ],
-        "why_together": "One commit holds the `[sources]` entry that selects the fixed SpecialFunctions and the tests that need it. The `[sources]` entry serves this fork only and is not meant for upstream. The tests can go upstream, without their broken marker, once a SpecialFunctions release carries the fix."
+        "why_together": "One commit holds the `[sources]` entry that selects the fixed SpecialFunctions and the tests that need it. The `[sources]` entry serves this fork only and is not meant for upstream. The tests can go upstream, without their broken marker, once a SpecialFunctions release carries the fix. The later integration commit provisions maintained sources for root/docs/perf jobs and tests huge finite arguments without changing distribution formulas."
       },
       "depends_on": [
         "nsiccha/SpecialFunctions.jl#upper-incomplete-gamma"
@@ -364,8 +371,8 @@
         {
           "name": "SpecialFunctions with the upper incomplete gamma fix",
           "repo": "nsiccha/SpecialFunctions.jl",
-          "sha": "a7133884455881761321f4aa161aad0c68d42f5c",
-          "why": "The `dogfood` branch of the SpecialFunctions fork, which Pkg selects through `[sources]` from Julia 1.11 on (measured with Julia 1.12.7 and 1.13.4). Julia 1.10 ignores `[sources]` and resolves the registered release, where the seven new tests are reported as broken."
+          "sha": "34ca7f6c7fd3698bd5db1642f9435124ea8996a1",
+          "why": "The maintained dogfood branch contains both the positive-shape fix and scaled continued-fraction repair. CI explicitly provisions it on Julia 1.10; consumers on Julia versions that ignore transitive sources must select it in their own environment."
         }
       ],
       "validation": [
@@ -400,6 +407,33 @@
           ],
           "result": "passed",
           "detail": "488,321 of 488,328 checks passed and 7 were reported as broken on dogfood b50af1c1652f, as intended. Julia 1.10 ignores `[sources]`, so Pkg.test resolved the registered SpecialFunctions 2.9.2 (tree d1a08b3c), whose `loggamma(52.0, 1e3)` throws. The 7 broken checks are the new far-tail tests; the 2 new controls passed."
+        },
+        {
+          "base": "86db87cf8467e505debbddfb44f3af1a2fcf04b2",
+          "julia": "1.10.12",
+          "bounds": "forced",
+          "tests": [
+            "test/univariate/continuous/fdist.jl",
+            "test/univariate/continuous/tdist.jl",
+            "test/univariate/continuous/gamma.jl (three unrelated cgf calls excluded)",
+            "test/univariate/discrete/categorical_stats.jl",
+            "test/multivariate/jointorderstatistics_shape.jl",
+            "test/truncated/lognormal.jl",
+            "test/multivariate/dirichletmultinomial.jl"
+          ],
+          "result": "passed",
+          "detail": "991 focused assertions passed across two runs, including 47 new public extreme-tail assertions. Exact SpecialFunctions 34ca7f6 and StatsFuns 12e056b8 sources were verified; root and benchmark environments select these sources and the tested Distributions checkout. The full test sandbox retaining DocStringExtensions 0.10.2 is blocked by SparseConnectivityTracer 1.x compatibility; this is not a full-suite result. Three existing gamma cgf calls using second derivatives were excluded; no second-order derivative checks ran."
+        },
+        {
+          "base": "86db87cf8467e505debbddfb44f3af1a2fcf04b2",
+          "julia": "1.13.4",
+          "bounds": "forced",
+          "tests": [
+            "47 new extreme-tail assertions from fdist.jl, tdist.jl and gamma.jl",
+            "root and docs environment source selection"
+          ],
+          "result": "passed",
+          "detail": "47 new public extreme-tail assertions passed. Root and docs environment checks confirmed the tested Distributions checkout, SpecialFunctions 34ca7f6 and StatsFuns 12e056b8. No full suite, docs rendering, benchmark timing, downstream application run, or other platform/minor was tested."
         }
       ]
     },
@@ -470,6 +504,67 @@
           ],
           "result": "passed",
           "detail": "Julia 1.10.12 with forced bounds on 86db87c: 148 new dimension/input tests, 66551 existing constructor/support/density checks (sampling block excluded), and 7 baseline controls passed. Valid results matched the old body; both versions allocate zero bytes for the tested full/partial rank calls."
+        }
+      ]
+    },
+    {
+      "id": "f-student-t-forward-tails",
+      "role": "regression",
+      "title": "Extreme F and Student-t tails need the maintained StatsFuns transform repair",
+      "summary": "Forward transforms that form a large ratio or square can lose representable finite-input tails. This integration selects the StatsFuns dogfood repair and checks public FDist(2,2) and TDist(1) probabilities and log probabilities against closed forms through floatmax(Float64).",
+      "repairs": [],
+      "upstream_refs": [],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "42eb27aeeb9c6da302eb81a3e9bfb77bac25c419",
+            "title": "Exercise maintained numerical forks across CI environments",
+            "original": [
+              "42eb27aeeb9c6da302eb81a3e9bfb77bac25c419"
+            ]
+          }
+        ],
+        "why_together": "The StatsFuns source declaration, shared CI source provisioning and public regression tests ship together. Apply this commit only once; it also extends the gamma-family integration."
+      },
+      "depends_on": [
+        "nsiccha/StatsFuns.jl#f-student-t-tails"
+      ],
+      "requires": [
+        {
+          "name": "StatsFuns with overflow-safe F and Student-t transforms",
+          "repo": "nsiccha/StatsFuns.jl",
+          "sha": "12e056b8a3c84f77bd773361f986d5dad3dcc1ab",
+          "why": "Supplies stable probability and log-probability transforms. CI installs the maintained fork explicitly on all Julia versions; consumer manifests must select it where source propagation is unsupported."
+        }
+      ],
+      "validation": [
+        {
+          "base": "86db87cf8467e505debbddfb44f3af1a2fcf04b2",
+          "julia": "1.10.12",
+          "bounds": "forced",
+          "tests": [
+            "test/univariate/continuous/fdist.jl",
+            "test/univariate/continuous/tdist.jl",
+            "test/univariate/continuous/gamma.jl (three unrelated cgf calls excluded)",
+            "test/univariate/discrete/categorical_stats.jl",
+            "test/multivariate/jointorderstatistics_shape.jl",
+            "test/truncated/lognormal.jl",
+            "test/multivariate/dirichletmultinomial.jl"
+          ],
+          "result": "passed",
+          "detail": "991 focused assertions passed across two runs, including 47 new public extreme-tail assertions. Exact SpecialFunctions 34ca7f6 and StatsFuns 12e056b8 sources were verified; root and benchmark environments select these sources and the tested Distributions checkout. The full test sandbox retaining DocStringExtensions 0.10.2 is blocked by SparseConnectivityTracer 1.x compatibility; this is not a full-suite result. Three existing gamma cgf calls using second derivatives were excluded; no second-order derivative checks ran."
+        },
+        {
+          "base": "86db87cf8467e505debbddfb44f3af1a2fcf04b2",
+          "julia": "1.13.4",
+          "bounds": "forced",
+          "tests": [
+            "47 new extreme-tail assertions from fdist.jl, tdist.jl and gamma.jl",
+            "root and docs environment source selection"
+          ],
+          "result": "passed",
+          "detail": "47 new public extreme-tail assertions passed. Root and docs environment checks confirmed the tested Distributions checkout, SpecialFunctions 34ca7f6 and StatsFuns 12e056b8. No full suite, docs rendering, benchmark timing, downstream application run, or other platform/minor was tested."
         }
       ]
     }
