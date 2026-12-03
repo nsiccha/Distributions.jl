@@ -49,14 +49,11 @@ function _tnvar_lower(z::Real)
 end
 
 # Nodes s_i of the 8-point Gauss-Legendre rule on [0, 1], and its weights multiplied by (1 - s_i)
-const _LOGMILLS_D2_NODES = (
-    0.019855071751231884, 0.10166676129318664, 0.2372337950418355, 0.4082826787521751,
-    0.591717321247825, 0.7627662049581645, 0.8983332387068134, 0.9801449282487681,
-)
-const _LOGMILLS_D2_WEIGHTS = (
-    0.04960931821952933, 0.09988613745373567, 0.11964241387321545, 0.10730313838033538,
-    0.07403875330884561, 0.037210909065728194, 0.011304379772951567, 0.0010049499256588007,
-)
+const _LOGMILLS_D2_NODES, _LOGMILLS_D2_WEIGHTS = let
+    x, w = gauss(8)
+    s = (SVector{8}(x) .+ 1) ./ 2
+    s, SVector{8}(w) .* (1 .- s) ./ 2
+end
 
 # Whether `_logmills_d2(c, σ)` uses quadrature: the rule is accurate to double precision while
 # σ is at most about a third of the distance from c to the nearest complex zero of the Mills

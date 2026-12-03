@@ -19,6 +19,15 @@ function tlognormal_moments_big(μ, σ, x, side::Symbol)
 end
 
 @testset "Truncated log-normal, mean and variance" begin
+    @testset "weighted quadrature rule" begin
+        # ∫₀¹ (1 - s)s^k ds = 1 / ((k + 1)(k + 2)); the weighted rule is exact
+        # through degree 14 since the underlying eight-point rule has degree 15.
+        for k in 0:14
+            integral = sum(w * s^k for (s, w) in zip(Distributions._LOGMILLS_D2_NODES, Distributions._LOGMILLS_D2_WEIGHTS))
+            @test integral ≈ 1 / ((k + 1) * (k + 2)) rtol=20eps(Float64)
+        end
+    end
+
     @testset "reference values" begin
         # independent 80-digit values for X | X ≥ 1, X ~ LogNormal(μ, σ), with decimal inputs
         for (μ, σ, m, v) in (
