@@ -3,14 +3,14 @@
   "line": {
     "repo": "nsiccha/Distributions.jl",
     "ref": "dogfood",
-    "sha": "42eb27aeeb9c6da302eb81a3e9bfb77bac25c419"
+    "sha": "7beed552589bfb593038b1055827724695c3b492"
   },
   "upstream": {
     "repo": "JuliaStats/Distributions.jl",
     "ref": "master",
     "sha": "f530f1b2b5e4a5548c331bf54271e3620f7dc975"
   },
-  "prepared_at": "2026-12-02T16:20:19Z",
+  "prepared_at": "2026-12-03T07:15:25Z",
   "problems": [
     {
       "id": "dirichlet-multinomial-support",
@@ -295,7 +295,7 @@
         "prepared_at": "2026-11-28T13:20:24Z"
       },
       "fix": {
-        "branch": "upstream/truncated-lognormal-moments",
+        "branch": "dogfood",
         "commits": [
           {
             "sha": "8830427848b17edde2886903955150c9fbd5e5c9",
@@ -303,32 +303,31 @@
             "original": [
               "8830427848b17edde2886903955150c9fbd5e5c9"
             ]
+          },
+          {
+            "sha": "7beed552589bfb593038b1055827724695c3b492",
+            "title": "Generate truncated LogNormal quadrature with QuadGK",
+            "original": [
+              "7beed552589bfb593038b1055827724695c3b492"
+            ]
           }
         ],
-        "why_together": "The moments methods, documentation and high-precision regression tests are one extracted commit. The methods can be applied independently. For a distribution that also evaluates densities accurately at extreme cutoffs, include the tail-mass repair. Its old version-number hunk can be resolved by keeping the upstream project version when applying the patch to 0.25.136."
+        "why_together": "The first commit adds the moments methods, documentation and high-precision regression tests. The follow-up replaces the handwritten quadrature table with the existing QuadGK.gauss(8) rule, maps it to [0,1] and incorporates the (1-s) weight once. It stores the fixed-size data as immutable StaticArrays and promotes StaticArrays from a test dependency to a runtime dependency. The distribution-specific formulas and branch selection are unchanged. Include the tail-mass repair when densities at extreme cutoffs are also needed; keep the upstream project version when applying the first commit to 0.25.136."
       },
       "depends_on": [],
       "requires": [],
       "validation": [
         {
-          "base": "f530f1b2b5e4a5548c331bf54271e3620f7dc975",
+          "base": "42eb27aeeb9c6da302eb81a3e9bfb77bac25c419",
           "julia": "1.10.12",
           "bounds": "forced",
           "tests": [
-            "test/truncated/lognormal.jl"
+            "test/truncated/lognormal.jl",
+            "Before/after quadrature and public variance parity",
+            "Warmed Float32/Float64 lower/upper public variance allocation comparison"
           ],
           "result": "passed",
-          "detail": "489 of 489 checks in this file passed on dogfood 3ab0627555e3 with StatsFuns 2.3.1. The combined selection passed 170,525 of 170,525."
-        },
-        {
-          "base": "f530f1b2b5e4a5548c331bf54271e3620f7dc975",
-          "julia": "1.10.12",
-          "bounds": "forced",
-          "tests": [
-            "Draft reproducer and expected results"
-          ],
-          "result": "passed",
-          "detail": "Reproduced the reported upstream behavior at f530f1b2b5e4. On dogfood 3ab0627555e3, all 3 checks for this example passed."
+          "detail": "On 7beed552589b, all 504 assertions in the LogNormal file passed (489 existing precision/type/first-derivative checks plus 15 weighted-polynomial moments). 64 additional parity checks and four allocation checks passed; each sampled public variance call allocated zero bytes before and after. QuadGK 2.11.3 and StaticArrays 1.9.25. Maximum node/modified-weight changes were 5.55e-17 and 4.17e-17. Full suite, downstream applications, other Julia versions/platforms and speed were not tested."
         }
       ]
     },
