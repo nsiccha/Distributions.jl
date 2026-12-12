@@ -82,30 +82,57 @@ function _logmills_d2(c::Real, σ::Real)
     end
 end
 
-# Mean of `truncated(LogNormal(μ, σ); lower=l)` for l > 0 and σ > 0, and the centre c = a - σ of the
-# second difference that gives its variance.
-function _tlognormal_lower_mean(μ::Real, σ::Real, l::Real)
-    a = (log(l) - μ) / σ
-    m = if a ≥ σ
-        # l M(a - σ) / M(a), with both arguments of erfcx nonnegative
-        l * (erfcx((a - σ) * invsqrt2) / erfcx(a * invsqrt2))
+# Whether `x` is positive, finite, and normal (so squaring or taking a square root avoids
+# overflow/underflow and subnormal precision loss).
+_isnormal_pos(x::AbstractFloat) = isfinite(x) && x >= floatmin(x)
+_isnormal_pos(x::Real) = isfinite(x) && x > 0 && isfinite(inv(x))
+
+# Shared variance evaluation m² * expm1(D) for one-sided truncated LogNormal distributions.
+# Computing `(m * sqrt(expm1(D)))^2` avoids intermediate overflow/underflow of `m^2` while
+# keeping ordinary precision; when `m` or `expm1(D)` itself leaves the normal positive range,
+# the log-space identity `exp(2 * logm + logexpm1(D))` keeps representable variances finite.
+function _tlognormal_var(m::Real, logm::Real, c::Real, σ::Real)
+    D = _logmills_d2(c, σ)
+    em1 = expm1(D)
+    if _isnormal_pos(m) && _isnormal_pos(em1)
+        return (m * sqrt(em1))^2
     else
-        exp(μ + σ^2 / 2 + (normlogccdf(a - σ) - normlogccdf(a)))
+        return exp(2 * logm + logexpm1(D))
     end
-    return m, a - σ
 end
 
-# Mean of `truncated(LogNormal(μ, σ); upper=u)` for u > 0 and σ > 0, and the centre c = σ - b of the
-# second difference that gives its variance.
-function _tlognormal_upper_mean(μ::Real, σ::Real, u::Real)
-    b = (log(u) - μ) / σ
-    m = if b ≤ 0
-        # u M(σ - b) / M(-b), with both arguments of erfcx nonnegative
-        u * (erfcx((σ - b) * invsqrt2) / erfcx(-b * invsqrt2))
+# Mean, log-mean, and second-difference centre c = a - σ of `truncated(LogNormal(μ, σ); lower=l)`
+# for l > 0 and σ > 0.
+function _tlognormal_lower_mean(μ::Real, σ::Real, l::Real)
+    logl = log(l)
+    a = (logl - μ) / σ
+    if a ≥ σ
+        # l M(a - σ) / M(a), with both arguments of erfcx nonnegative
+        r = erfcx((a - σ) * invsqrt2) / erfcx(a * invsqrt2)
+        m = l * r
+        logm = logl + (_isnormal_pos(r) ? log(r) : logerfcx((a - σ) * invsqrt2) - logerfcx(a * invsqrt2))
     else
-        exp(μ + σ^2 / 2 + (normlogcdf(b - σ) - normlogcdf(b)))
+        logm = μ + σ^2 / 2 + (normlogccdf(a - σ) - normlogccdf(a))
+        m = exp(logm)
     end
-    return m, σ - b
+    return m, logm, a - σ
+end
+
+# Mean, log-mean, and second-difference centre c = σ - b of `truncated(LogNormal(μ, σ); upper=u)`
+# for u > 0 and σ > 0.
+function _tlognormal_upper_mean(μ::Real, σ::Real, u::Real)
+    logu = log(u)
+    b = (logu - μ) / σ
+    if b ≤ 0
+        # u M(σ - b) / M(-b), with both arguments of erfcx nonnegative
+        r = erfcx((σ - b) * invsqrt2) / erfcx(-b * invsqrt2)
+        m = u * r
+        logm = logu + (_isnormal_pos(r) ? log(r) : logerfcx((σ - b) * invsqrt2) - logerfcx(-b * invsqrt2))
+    else
+        logm = μ + σ^2 / 2 + (normlogcdf(b - σ) - normlogcdf(b))
+        m = exp(logm)
+    end
+    return m, logm, σ - b
 end
 
 ### statistics
@@ -120,7 +147,7 @@ function mean(d::LeftTruncated{<:LogNormal,Continuous,T}) where {T<:Real}
     elseif iszero(σ)
         return T(clamp(exp(μ), extrema(d)...))
     end
-    m, _ = _tlognormal_lower_mean(μ, σ, l)
+    m, _, _ = _tlognormal_lower_mean(μ, σ, l)
     return T(m)
 end
 
@@ -134,8 +161,8 @@ function var(d::LeftTruncated{<:LogNormal,Continuous,T}) where {T<:Real}
     elseif iszero(σ)
         return zero(T)
     end
-    m, c = _tlognormal_lower_mean(μ, σ, l)
-    return T(m^2 * expm1(_logmills_d2(c, σ)))
+    m, logm, c = _tlognormal_lower_mean(μ, σ, l)
+    return T(_tlognormal_var(m, logm, c, σ))
 end
 
 function mean(d::RightTruncated{<:LogNormal,Continuous,T}) where {T<:Real}
@@ -150,7 +177,7 @@ function mean(d::RightTruncated{<:LogNormal,Continuous,T}) where {T<:Real}
     elseif iszero(σ)
         return T(clamp(exp(μ), extrema(d)...))
     end
-    m, _ = _tlognormal_upper_mean(μ, σ, u)
+    m, _, _ = _tlognormal_upper_mean(μ, σ, u)
     return T(m)
 end
 
@@ -166,6 +193,6 @@ function var(d::RightTruncated{<:LogNormal,Continuous,T}) where {T<:Real}
     elseif iszero(σ)
         return zero(T)
     end
-    m, c = _tlognormal_upper_mean(μ, σ, u)
-    return T(m^2 * expm1(_logmills_d2(c, σ)))
+    m, logm, c = _tlognormal_upper_mean(μ, σ, u)
+    return T(_tlognormal_var(m, logm, c, σ))
 end

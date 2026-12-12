@@ -131,4 +131,101 @@ end
         @test mean(d) ≈ m_ref rtol=1e-50
         @test var(d) ≈ v_ref rtol=1e-30
     end
+
+    @testset "extreme scales, unit scaling, censoring and Float32" begin
+        function censored_lognormal_var_big(μ, σ, x, side::Symbol)
+            return setprecision(BigFloat, 512) do
+                μ, σ, x = big(μ), big(σ), big(x)
+                Q(z) = erfc(z / sqrt(big(2))) / 2
+                z = (log(x) - μ) / σ
+                if side === :lower
+                    p_c, p_t = Q(-z), Q(z)
+                else
+                    p_c, p_t = Q(z), Q(-z)
+                end
+                m_t, v_t = tlognormal_moments_big(μ, σ, x, side)
+                m = p_c * x + p_t * m_t
+                return p_c * (x - m)^2 + p_t * (v_t + (m_t - m)^2)
+            end
+        end
+
+        # Float64 extreme scales where m^2 overflows/underflows, expm1(D) overflows, or m underflows
+        for (μ, σ, bound, side, log_shift) in (
+            (358.0, 0.001, exp(358.0), :lower, -100.0),          # m^2 > floatmax, a < σ
+            (358.0, 0.001, exp(358.005), :lower, -100.0),        # m^2 > floatmax, a ≥ σ (erfcx branch)
+            (-900.0, 30.0, 1.0, :upper, 100.0),                  # m^2 < floatmin
+            (-1450.0, 40.0, exp(150.0), :upper, 100.0),          # expm1(D) > floatmax
+            (-2000.0, 50.0, exp(500.0), :upper, 100.0),          # m == 0 and expm1(D) > floatmax
+        )
+            d = side === :lower ? truncated(LogNormal(μ, σ); lower=bound) : truncated(LogNormal(μ, σ); upper=bound)
+            _, v_ref = tlognormal_moments_big(μ, σ, bound, side)
+            v = @inferred var(d)
+            s = @inferred std(d)
+            @test isfinite(v) && v > 0
+            @test v ≈ Float64(v_ref) rtol=1e-12
+            @test s ≈ Float64(sqrt(v_ref)) rtol=1e-12
+
+            # Change of units X -> exp(log_shift) * X shifts log(var) by 2 * log_shift
+            scaled_bound = bound * exp(log_shift)
+            d_scaled = side === :lower ?
+                truncated(LogNormal(μ + log_shift, σ); lower=scaled_bound) :
+                truncated(LogNormal(μ + log_shift, σ); upper=scaled_bound)
+            @test log(v) - log(var(d_scaled)) ≈ -2 * log_shift rtol=1e-12
+        end
+
+        # Censored consumers inherit finite truncated variances
+        c_lo = censored(LogNormal(358.0, 0.001); lower=exp(358.0))
+        vc_lo_ref = censored_lognormal_var_big(358.0, 0.001, exp(358.0), :lower)
+        @test isfinite(var(c_lo))
+        @test var(c_lo) ≈ Float64(vc_lo_ref) rtol=1e-10
+        @test isfinite(std(c_lo))
+        @test std(c_lo) ≈ Float64(sqrt(vc_lo_ref)) rtol=1e-10
+
+        c_hi = censored(LogNormal(-900.0, 30.0); upper=1.0)
+        vc_hi_ref = censored_lognormal_var_big(-900.0, 30.0, 1.0, :upper)
+        @test isfinite(var(c_hi))
+        @test var(c_hi) ≈ Float64(vc_hi_ref) rtol=1e-12
+        @test isfinite(std(c_hi))
+        @test std(c_hi) ≈ Float64(sqrt(vc_hi_ref)) rtol=1e-12
+
+        # Float32 extreme scales (overflowing m^2, subnormal m^2, overflowing expm1(D), underflowing m)
+        for (μ, σ, bound, side) in (
+            (50.0f0, 0.001f0, exp(50.0f0), :lower),
+            (50.0f0, 0.001f0, exp(50.005f0), :lower),
+            (-120.0f0, 12.0f0, 1.0f0, :upper),
+            (-180.0f0, 15.0f0, exp(45.0f0), :upper),
+            (-220.0f0, 15.0f0, exp(80.0f0), :upper),
+        )
+            d = side === :lower ? truncated(LogNormal(μ, σ); lower=bound) : truncated(LogNormal(μ, σ); upper=bound)
+            _, v_ref = tlognormal_moments_big(μ, σ, bound, side)
+            v = @inferred var(d)
+            @test v isa Float32 && isfinite(v) && v > 0
+            @test v ≈ Float32(v_ref) rtol=1e-4
+        end
+        c32_lo = censored(LogNormal(50.0f0, 0.001f0); lower=exp(50.0f0))
+        @test isfinite(var(c32_lo))
+        @test var(c32_lo) ≈ Float32(censored_lognormal_var_big(50.0f0, 0.001f0, exp(50.0f0), :lower)) rtol=2e-3
+        c32_hi = censored(LogNormal(-120.0f0, 12.0f0); upper=1.0f0)
+        @test isfinite(var(c32_hi))
+        @test var(c32_hi) ≈ Float32(censored_lognormal_var_big(-120.0f0, 12.0f0, 1.0f0, :upper)) rtol=1e-4
+
+        # First derivatives remain finite and accurate across both scaled and log-space variance paths
+        for (μ, σ, x, side) in (
+            (358.0, 0.001, exp(358.0), :lower),
+            (-900.0, 30.0, 1.0, :upper),
+            (-1450.0, 40.0, exp(150.0), :upper),
+        )
+            θ = [μ, σ, x]
+            tdist(t) = side === :lower ? truncated(LogNormal(t[1], t[2]); lower=t[3]) : truncated(LogNormal(t[1], t[2]); upper=t[3])
+            g = ForwardDiff.gradient(t -> var(tdist(t)), θ)
+            g_ref = map(1:3) do i
+                h = 1e-20 * max(abs(θ[i]), 1)
+                θp = big.(θ); θp[i] += h
+                θm = big.(θ); θm[i] -= h
+                Float64((tlognormal_moments_big(θp..., side)[2] - tlognormal_moments_big(θm..., side)[2]) / 2h)
+            end
+            @test all(isfinite, g)
+            @test g ≈ g_ref rtol=1e-10
+        end
+    end
 end
