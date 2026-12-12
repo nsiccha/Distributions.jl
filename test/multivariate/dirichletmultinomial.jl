@@ -127,4 +127,49 @@ end
         @test_throws DimensionMismatch logpdf(d, x)
         @test_throws DimensionMismatch pdf(d, x)
     end
+
+    # Exact integer counts in Float32 / Float16 whose floating-point sum rounds away from n:
+    # the density guard must accept valid exact totals (matching the unguarded formula) and
+    # reject adjacent invalid totals, both single and batched, while preserving ordinary wrong-total rejection.
+    function unguarded_dm_logpdf(d::DirichletMultinomial{S}, x::AbstractVector) where {S}
+        c = loggamma(S(d.n + 1)) + loggamma(d.α0) - loggamma(d.n + d.α0)
+        for j in eachindex(x)
+            xj, αj = x[j], d.α[j]
+            c += loggamma(xj + αj) - loggamma(xj + 1) - loggamma(αj)
+        end
+        return c
+    end
+
+    for (n, x) in (
+        (16777217, Float32[8388608, 8388609]),
+        (2049, Float16[1024, 1025]),
+    )
+        d_valid = DirichletMultinomial(n, ones(2))
+        ref = unguarded_dm_logpdf(d_valid, x)
+        lp = @inferred logpdf(d_valid, x)
+        @test isfinite(lp)
+        @test lp === ref
+        @test pdf(d_valid, x) === exp(ref)
+        X = hcat(x, x)
+        @test loglikelihood(d_valid, X) ≈ 2 * ref
+
+        for n_bad in (n - 1, n + 1)
+            d_bad = DirichletMultinomial(n_bad, ones(2))
+            @test logpdf(d_bad, x) === -Inf
+            @test pdf(d_bad, x) === 0.0
+            @test loglikelihood(d_bad, X) === -Inf
+        end
+    end
+
+    # Ordinary wrong totals, oversized counts without overflow, and special exact-integer inputs
+    @test logpdf(DirichletMultinomial(4, ones(2)), [2, 3]) === -Inf
+    @test pdf(DirichletMultinomial(4, ones(2)), [2, 3]) === 0.0
+    @test logpdf(DirichletMultinomial(2, ones(2)), [1, 0]) === -Inf
+    @test logpdf(DirichletMultinomial(typemax(Int), ones(2)), [typemax(Int), 1]) === -Inf
+    @test logpdf(DirichletMultinomial(1, ones(2)), [Float64(typemax(Int)), 0.0]) === -Inf
+    @test logpdf(DirichletMultinomial(1, ones(2)), [1e30, 0.0]) === -Inf
+    lp_big = logpdf(DirichletMultinomial(1, ones(2)), BigInt[big(10)^30, 0])
+    @test lp_big isa BigFloat && lp_big == -Inf
+    @test isfinite(logpdf(DirichletMultinomial(3, ones(2)), [3.0, -0.0]))
+    @test isfinite(logpdf(DirichletMultinomial(3, ones(2)), [1//1, 2//1]))
 end

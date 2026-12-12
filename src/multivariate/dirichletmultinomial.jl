@@ -85,9 +85,18 @@ function insupport(d::DirichletMultinomial, x::AbstractVector{T}) where T<:Real
     end
     return sum(x) == ntrials(d)
 end
+function _has_valid_counts(d::DirichletMultinomial, x::AbstractVector{<:Real})
+    length(x) == length(d) || return false
+    rem = ntrials(d)
+    for xi in x
+        (isinteger(xi) && 0 <= xi <= rem) || return false
+        rem -= trunc(Int, xi)
+    end
+    return iszero(rem)
+end
 function _logpdf(d::DirichletMultinomial{S}, x::AbstractVector{T}) where {T<:Real, S<:Real}
     R = promote_type(float(S), float(T))
-    insupport(d, x) || return -R(Inf)
+    _has_valid_counts(d, x) || return -R(Inf)
     c = loggamma(S(d.n + 1)) + loggamma(d.α0) - loggamma(d.n + d.α0)
     for j in eachindex(x)
         xj, αj = x[j], d.α[j]
