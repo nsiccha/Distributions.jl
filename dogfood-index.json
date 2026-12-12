@@ -3,14 +3,14 @@
   "line": {
     "repo": "nsiccha/Distributions.jl",
     "ref": "dogfood",
-    "sha": "7beed552589bfb593038b1055827724695c3b492"
+    "sha": "5a7107341c54f2a514729c7dc955b831ed659159"
   },
   "upstream": {
     "repo": "JuliaStats/Distributions.jl",
     "ref": "master",
     "sha": "f530f1b2b5e4a5548c331bf54271e3620f7dc975"
   },
-  "prepared_at": "2026-12-03T07:15:25Z",
+  "prepared_at": "2026-12-12T14:22:05Z",
   "problems": [
     {
       "id": "dirichlet-multinomial-support",
@@ -30,7 +30,7 @@
         "prepared_at": "2026-11-28T13:20:24Z"
       },
       "fix": {
-        "branch": "fix/dirichletmultinomial-support",
+        "branch": "dogfood",
         "commits": [
           {
             "sha": "83cec5e3a8a35167d54f19da9dc5afb54f59273e",
@@ -38,32 +38,30 @@
             "original": [
               "83cec5e3a8a35167d54f19da9dc5afb54f59273e"
             ]
+          },
+          {
+            "sha": "5a7107341c54f2a514729c7dc955b831ed659159",
+            "title": "Check exact remaining integer counts in DirichletMultinomial _logpdf guard",
+            "original": [
+              "5a7107341c54f2a514729c7dc955b831ed659159"
+            ]
           }
         ],
-        "why_together": "One commit adds the support check and regression tests for invalid counts, dimensions and result types."
+        "why_together": "The first commit adds the support guard in _logpdf and regression tests for invalid counts, dimensions and result types. The follow-up replaces the guard's call to inherited insupport with an exact remaining-integer check so Float32/Float16 exact integer counts whose floating-point sum rounds away from n are accepted (matching the unguarded density) while adjacent invalid totals, ordinary wrong totals and oversized counts stay rejected, leaving inherited insupport and log-gamma precision unchanged."
       },
       "depends_on": [],
       "requires": [],
       "validation": [
         {
-          "base": "f530f1b2b5e4a5548c331bf54271e3620f7dc975",
+          "base": "7beed552589bfb593038b1055827724695c3b492",
           "julia": "1.10.12",
           "bounds": "forced",
           "tests": [
-            "test/multivariate/dirichletmultinomial.jl"
+            "test/multivariate/dirichletmultinomial.jl",
+            "Catalogue draft reproducers, warmed zero-allocation and scope-guard checks"
           ],
           "result": "passed",
-          "detail": "258 of 258 checks in this file passed on dogfood 3ab0627555e3 with StatsFuns 2.3.1. The combined selection passed 170,525 of 170,525."
-        },
-        {
-          "base": "f530f1b2b5e4a5548c331bf54271e3620f7dc975",
-          "julia": "1.10.12",
-          "bounds": "forced",
-          "tests": [
-            "Draft reproducer and expected results"
-          ],
-          "result": "passed",
-          "detail": "Reproduced the reported upstream behavior at f530f1b2b5e4. On dogfood 3ab0627555e3, all 3 checks for this example passed."
+          "detail": "Fresh-load forced-bounds run on 5a7107341c54 passed 287 of 287 checks in test/multivariate/dirichletmultinomial.jl (258 existing plus 29 new checks for Float32 [8388608,8388609] at n=16777217 and Float16 [1024,1025] at n=2049 matching the unguarded arithmetic single and batched, adjacent invalid totals n-1/n+1 rejected as -Inf, ordinary wrong totals rejected, and oversized counts rejected without overflow). Warmed logpdf allocated 0 bytes; inherited insupport and log-gamma arithmetic remain unchanged. Combined focused selection passed 15,578 of 15,578. Full suite and other Julia versions were not run."
         }
       ]
     },
@@ -93,7 +91,7 @@
         "prepared_at": "2026-11-28T13:20:24Z"
       },
       "fix": {
-        "branch": "upstream/truncated-tails",
+        "branch": "dogfood",
         "commits": [
           {
             "sha": "9e5b23a4fc9ea9e66bd4461ddf3d1c753ea05842",
@@ -108,32 +106,34 @@
             "original": [
               "a8540413ad22403404361a15517790018a593ccd"
             ]
+          },
+          {
+            "sha": "e94861d24317444a650c559ec4a080303ac21968",
+            "title": "Preserve exact discrete CDF jumps in truncated distribution inverses",
+            "original": [
+              "e94861d24317444a650c559ec4a080303ac21968"
+            ]
           }
         ],
-        "why_together": "Two commits on one branch, applied in order. The first updates the cached mass, forward functions and inverse functions together. High-precision conditional probabilities and sampling tests exercise their agreement. The second keeps the complementary CDF exactly one at the lower bound of a distribution without mass there and caps the log functions at zero, which the first left to rounding. When applying the first patch to 0.25.136, keep the upstream project version."
+        "why_together": "Three commits applied in order. The first updates the cached mass, forward functions and inverse functions together. The second keeps the complementary CDF exactly one at the lower bound of a distribution without mass there and caps the log functions at zero. The third refines discrete truncated inverses in the caller's own probability or log-probability coordinate so exact jumps and adjacent floats are preserved without a tolerance, and evaluates above-median one-sided lower truncation mass directly via _ccdf_inclusive. When applying the first patch to 0.25.136, keep the upstream project version."
       },
       "depends_on": [],
       "requires": [],
       "validation": [
         {
-          "base": "f530f1b2b5e4a5548c331bf54271e3620f7dc975",
+          "base": "7beed552589bfb593038b1055827724695c3b492",
           "julia": "1.10.12",
           "bounds": "forced",
           "tests": [
-            "test/truncate.jl"
+            "test/truncate.jl",
+            "test/truncated/normal.jl",
+            "test/truncated/exponential.jl",
+            "test/truncated/uniform.jl",
+            "test/truncated/discrete_uniform.jl",
+            "Catalogue draft reproducers, warmed zero-allocation and scope-guard checks"
           ],
           "result": "passed",
-          "detail": "7,101 of 7,101 checks in this file passed on dogfood 3ab0627555e3 with StatsFuns 2.3.1. The combined selection passed 170,525 of 170,525."
-        },
-        {
-          "base": "f530f1b2b5e4a5548c331bf54271e3620f7dc975",
-          "julia": "1.10.12",
-          "bounds": "forced",
-          "tests": [
-            "Draft reproducer and expected results"
-          ],
-          "result": "passed",
-          "detail": "Reproduced the reported upstream behavior at f530f1b2b5e4. On dogfood 3ab0627555e3, the check for this example passed."
+          "detail": "Fresh-load forced-bounds runs on 5a7107341c54 passed 13,231 of 13,231 checks in test/truncate.jl (including 6,130 new discrete-jump assertions: (1,1,6) fit median 1, all four inverses at ties and adjacent floats in their own coordinates, Float32/Float64 218-case dyadic grids, irregular/affine/zero-atom discrete support, and deep Normal/Poisson tails), 398 of 398 in specialized truncated files, and 29 of 29 draft/allocation/scope checks (0 bytes allocated for warmed discrete inverses; inherited zero-probability endpoint behavior and 27 inherited Float64 exp(log(2^-3)) right-truncation mass roundings left unchanged). Combined focused selection passed 15,578 of 15,578 with StatsFuns 2.3.1, SpecialFunctions 2.9.2, QuadGK 2.11.3, StaticArrays 1.9.26 and ForwardDiff 1.5.1. Full suite, other Julia versions and downstream apps were not run."
         }
       ]
     },
@@ -163,7 +163,7 @@
         "prepared_at": "2026-11-28T13:20:24Z"
       },
       "fix": {
-        "branch": "upstream/truncated-tails",
+        "branch": "dogfood",
         "commits": [
           {
             "sha": "9e5b23a4fc9ea9e66bd4461ddf3d1c753ea05842",
@@ -178,32 +178,34 @@
             "original": [
               "a8540413ad22403404361a15517790018a593ccd"
             ]
+          },
+          {
+            "sha": "e94861d24317444a650c559ec4a080303ac21968",
+            "title": "Preserve exact discrete CDF jumps in truncated distribution inverses",
+            "original": [
+              "e94861d24317444a650c559ec4a080303ac21968"
+            ]
           }
         ],
-        "why_together": "The first tail commit supplies both the strict endpoint handling and the inclusive normalization used there, with a discrete reference test. The second restores the exact value one at the lower bound for distributions without mass there, which the first had replaced by a ratio that equals one only up to rounding. Apply both once for all truncation-tail entries."
+        "why_together": "The first tail commit supplies the strict endpoint handling and inclusive normalization with a discrete reference test. The second restores the exact value one at the lower bound for distributions without mass there. The third keeps above-median one-sided lower truncation mass exact and refines discrete truncated inverses in the caller's own coordinate at exact jumps. Apply all three once for all truncation-tail entries."
       },
       "depends_on": [],
       "requires": [],
       "validation": [
         {
-          "base": "f530f1b2b5e4a5548c331bf54271e3620f7dc975",
+          "base": "7beed552589bfb593038b1055827724695c3b492",
           "julia": "1.10.12",
           "bounds": "forced",
           "tests": [
-            "test/truncate.jl"
+            "test/truncate.jl",
+            "test/truncated/normal.jl",
+            "test/truncated/exponential.jl",
+            "test/truncated/uniform.jl",
+            "test/truncated/discrete_uniform.jl",
+            "Catalogue draft reproducers, warmed zero-allocation and scope-guard checks"
           ],
           "result": "passed",
-          "detail": "7,101 of 7,101 checks in this file passed on dogfood 3ab0627555e3 with StatsFuns 2.3.1. The combined selection passed 170,525 of 170,525."
-        },
-        {
-          "base": "f530f1b2b5e4a5548c331bf54271e3620f7dc975",
-          "julia": "1.10.12",
-          "bounds": "forced",
-          "tests": [
-            "Draft reproducer and expected results"
-          ],
-          "result": "passed",
-          "detail": "Reproduced the reported upstream behavior at f530f1b2b5e4. On dogfood 3ab0627555e3, all 2 checks for this example passed."
+          "detail": "Fresh-load forced-bounds runs on 5a7107341c54 passed 13,231 of 13,231 checks in test/truncate.jl (including 6,130 new discrete-jump assertions: (1,1,6) fit median 1, all four inverses at ties and adjacent floats in their own coordinates, Float32/Float64 218-case dyadic grids, irregular/affine/zero-atom discrete support, and deep Normal/Poisson tails), 398 of 398 in specialized truncated files, and 29 of 29 draft/allocation/scope checks (0 bytes allocated for warmed discrete inverses; inherited zero-probability endpoint behavior and 27 inherited Float64 exp(log(2^-3)) right-truncation mass roundings left unchanged). Combined focused selection passed 15,578 of 15,578 with StatsFuns 2.3.1, SpecialFunctions 2.9.2, QuadGK 2.11.3, StaticArrays 1.9.26 and ForwardDiff 1.5.1. Full suite, other Julia versions and downstream apps were not run."
         }
       ]
     },
@@ -225,7 +227,7 @@
         "prepared_at": "2026-11-28T13:20:24Z"
       },
       "fix": {
-        "branch": "upstream/truncated-tails",
+        "branch": "dogfood",
         "commits": [
           {
             "sha": "9e5b23a4fc9ea9e66bd4461ddf3d1c753ea05842",
@@ -240,32 +242,34 @@
             "original": [
               "a8540413ad22403404361a15517790018a593ccd"
             ]
+          },
+          {
+            "sha": "e94861d24317444a650c559ec4a080303ac21968",
+            "title": "Preserve exact discrete CDF jumps in truncated distribution inverses",
+            "original": [
+              "e94861d24317444a650c559ec4a080303ac21968"
+            ]
           }
         ],
-        "why_together": "The shared quantile code and the discrete inversion tests are in the first tail commit. The second corrects the complementary CDF at the lower bound that the first left inexact, so apply both. An already-applied copy of these commits also covers this case."
+        "why_together": "The first tail commit supplies the shared quantile code and discrete inversion tests. The second corrects the complementary CDF at the lower bound. The third fixes rounding overshoot and undershoot of the log-space inverse transform at exact discrete CDF jumps across all four inverse functions (quantile, cquantile, invlogcdf, invlogccdf) for regular and irregular discrete supports while keeping inherited zero-probability endpoint behavior unchanged."
       },
       "depends_on": [],
       "requires": [],
       "validation": [
         {
-          "base": "f530f1b2b5e4a5548c331bf54271e3620f7dc975",
+          "base": "7beed552589bfb593038b1055827724695c3b492",
           "julia": "1.10.12",
           "bounds": "forced",
           "tests": [
-            "test/truncate.jl"
+            "test/truncate.jl",
+            "test/truncated/normal.jl",
+            "test/truncated/exponential.jl",
+            "test/truncated/uniform.jl",
+            "test/truncated/discrete_uniform.jl",
+            "Catalogue draft reproducers, warmed zero-allocation and scope-guard checks"
           ],
           "result": "passed",
-          "detail": "7,101 of 7,101 checks in this file passed on dogfood 3ab0627555e3 with StatsFuns 2.3.1. The combined selection passed 170,525 of 170,525."
-        },
-        {
-          "base": "f530f1b2b5e4a5548c331bf54271e3620f7dc975",
-          "julia": "1.10.12",
-          "bounds": "forced",
-          "tests": [
-            "Draft reproducer and expected results"
-          ],
-          "result": "passed",
-          "detail": "Reproduced the reported upstream behavior at f530f1b2b5e4. On dogfood 3ab0627555e3, all 2 checks for this example passed."
+          "detail": "Fresh-load forced-bounds runs on 5a7107341c54 passed 13,231 of 13,231 checks in test/truncate.jl (including 6,130 new discrete-jump assertions: (1,1,6) fit median 1, all four inverses at ties and adjacent floats in their own coordinates, Float32/Float64 218-case dyadic grids, irregular/affine/zero-atom discrete support, and deep Normal/Poisson tails), 398 of 398 in specialized truncated files, and 29 of 29 draft/allocation/scope checks (0 bytes allocated for warmed discrete inverses; inherited zero-probability endpoint behavior and 27 inherited Float64 exp(log(2^-3)) right-truncation mass roundings left unchanged). Combined focused selection passed 15,578 of 15,578 with StatsFuns 2.3.1, SpecialFunctions 2.9.2, QuadGK 2.11.3, StaticArrays 1.9.26 and ForwardDiff 1.5.1. Full suite, other Julia versions and downstream apps were not run."
         }
       ]
     },
@@ -310,24 +314,31 @@
             "original": [
               "7beed552589bfb593038b1055827724695c3b492"
             ]
+          },
+          {
+            "sha": "8453902d600761e1a032efbb41cb24f9637a11bd",
+            "title": "Keep finite one-sided truncated LogNormal variances across extreme scales",
+            "original": [
+              "8453902d600761e1a032efbb41cb24f9637a11bd"
+            ]
           }
         ],
-        "why_together": "The first commit adds the moments methods, documentation and high-precision regression tests. The follow-up replaces the handwritten quadrature table with the existing QuadGK.gauss(8) rule, maps it to [0,1] and incorporates the (1-s) weight once. It stores the fixed-size data as immutable StaticArrays and promotes StaticArrays from a test dependency to a runtime dependency. The distribution-specific formulas and branch selection are unchanged. Include the tail-mass repair when densities at extreme cutoffs are also needed; keep the upstream project version when applying the first commit to 0.25.136."
+        "why_together": "The first commit adds the one-sided truncated LogNormal moment methods, documentation and high-precision regression tests. The second replaces the handwritten quadrature table with QuadGK.gauss(8) stored in immutable StaticArrays constants. The third shares a scaled variance helper across both sides using (m * sqrt(expm1(D)))^2 with an exp(2 * logm + logexpm1(D)) fallback so representable extreme-scale variances remain finite without sacrificing ordinary precision, derivatives or zero allocations. Include the tail-mass repair when densities at extreme cutoffs are also needed; keep the upstream project version when applying the first commit to 0.25.136."
       },
       "depends_on": [],
       "requires": [],
       "validation": [
         {
-          "base": "42eb27aeeb9c6da302eb81a3e9bfb77bac25c419",
+          "base": "7beed552589bfb593038b1055827724695c3b492",
           "julia": "1.10.12",
           "bounds": "forced",
           "tests": [
             "test/truncated/lognormal.jl",
-            "Before/after quadrature and public variance parity",
-            "Warmed Float32/Float64 lower/upper public variance allocation comparison"
+            "test/censored.jl",
+            "Catalogue draft reproducers and warmed zero-allocation checks"
           ],
           "result": "passed",
-          "detail": "On 7beed552589b, all 504 assertions in the LogNormal file passed (489 existing precision/type/first-derivative checks plus 15 weighted-polynomial moments). 64 additional parity checks and four allocation checks passed; each sampled public variance call allocated zero bytes before and after. QuadGK 2.11.3 and StaticArrays 1.9.25. Maximum node/modified-weight changes were 5.55e-17 and 4.17e-17. Full suite, downstream applications, other Julia versions/platforms and speed were not tested."
+          "detail": "Fresh-load forced-bounds run on 5a7107341c54 passed 552 of 552 checks in test/truncated/lognormal.jl (504 existing accuracy/quadrature/type/first-derivative checks plus 48 extreme-scale, unit-scaling, censored, Float32 and extreme-scale ForwardDiff checks) and 1,081 of 1,081 in test/censored.jl. Verified finite variances against 512-bit references at lower exp(358) (3.282193394045567e304, censored 3.077292326497439e304), upper 1 at mu=-900 (4.906713927148403e-198, censored 9.813427854296527e-198), upper exp(150) at mu=-1450 (7.101304112066889e-220), upper exp(500) at mu=-2000 (2.1288548007813003e-111), and Float32 counterparts; warmed ordinary and extreme Float32/Float64 var calls allocated 0 bytes. Combined focused selection passed 15,578 of 15,578. Full suite and other Julia versions were not run."
         }
       ]
     },
