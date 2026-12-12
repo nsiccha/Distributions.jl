@@ -462,20 +462,25 @@ end
     @test invlogccdf(d_lo, lq_lo) === 2
     @test invlogccdf(d_lo, prevfloat(lq_lo)) === 3
 
-    # Dyadic grids in Float32 and Float64: preserve every tie and distinguish adjacent floats
+    # Dyadic grids in Float32 and Float64: preserve every exact tie and distinguish adjacent floats
     for T in (Float32, Float64)
         for N in (8, 16, 32, 64, 128), K in (2, 4, 8, 16, 32, 64)
             K < N || continue
             for i in 1:(K - 1)
                 d = truncated(Categorical(T[i, K - i, N - K] ./ T(N)); upper=2)
                 p_exact = T(i) / T(K)
+                q_exact = one(T) - p_exact
                 p1 = cdf(d, 1)
                 q1 = ccdf(d, 1)
                 lp1 = logcdf(d, 1)
                 lq1 = logccdf(d, 1)
-                if T === Float32 || p1 == p_exact
+                if T === Float32 || (p1 == p_exact && q1 == q_exact)
+                    @test quantile(d, prevfloat(p_exact)) === 1
                     @test quantile(d, p_exact) === 1
                     @test quantile(d, nextfloat(p_exact)) === 2
+                    @test cquantile(d, nextfloat(q_exact)) === 1
+                    @test cquantile(d, q_exact) === 1
+                    @test cquantile(d, prevfloat(q_exact)) === 2
                 end
                 @test quantile(d, prevfloat(p1)) === 1
                 @test quantile(d, p1) === 1
@@ -525,7 +530,7 @@ end
     @test median(d_zero_atom) === 1
     @test quantile(d_zero_atom, nextfloat(0.5)) === 3
 
-    # Deep discrete tail: exact jump and adjacent floats in all four coordinates
+    # Deep discrete tails: exact jump and adjacent floats in all four coordinates
     dp = truncated(Poisson(2.0); lower=100)
     p100 = cdf(dp, 100)
     @test quantile(dp, prevfloat(p100)) === 100
@@ -543,4 +548,345 @@ end
     @test invlogccdf(dp, nextfloat(lq100)) === 100
     @test invlogccdf(dp, lq100) === 100
     @test invlogccdf(dp, prevfloat(lq100)) === 101
+
+    dp_lo = truncated(Poisson(100.0); lower=100)
+    p_lo = cdf(dp_lo, 100)
+    @test p_lo < 0.5
+    @test quantile(dp_lo, prevfloat(p_lo)) === 100
+    @test quantile(dp_lo, p_lo) === 100
+    @test quantile(dp_lo, nextfloat(p_lo)) === 101
+    q_lo = ccdf(dp_lo, 100)
+    @test cquantile(dp_lo, nextfloat(q_lo)) === 100
+    @test cquantile(dp_lo, q_lo) === 100
+    @test cquantile(dp_lo, prevfloat(q_lo)) === 101
+    lp_lo2 = logcdf(dp_lo, 100)
+    @test invlogcdf(dp_lo, prevfloat(lp_lo2)) === 100
+    @test invlogcdf(dp_lo, lp_lo2) === 100
+    @test invlogcdf(dp_lo, nextfloat(lp_lo2)) === 101
+    lq_lo2 = logccdf(dp_lo, 100)
+    @test invlogccdf(dp_lo, nextfloat(lq_lo2)) === 100
+    @test invlogccdf(dp_lo, lq_lo2) === 100
+    @test invlogccdf(dp_lo, prevfloat(lq_lo2)) === 101
+end
+
+@testset "upper endpoints and interior tail plateaus in discrete truncated inverses" begin
+    # Preserve upper endpoint in all four coordinates even when cdf rounds to 1 or ccdf/logcdf
+    # underflow to 0 on a long tail.
+    for u in (10, 100, 10000)
+        d = truncated(Geometric(0.5); upper=u)
+        @test (quantile(d, 1.0), cquantile(d, 0.0), invlogcdf(d, 0.0), invlogccdf(d, -Inf)) ===
+            (Float64(u), Float64(u), Float64(u), Float64(u))
+        # Interior neighbors around the last jump and near 1/0
+        lq_last = logccdf(d, u - 1)
+        @test invlogccdf(d, lq_last) === Float64(u - 1)
+        @test invlogccdf(d, prevfloat(lq_last)) === Float64(u)
+    end
+    d_geo100 = truncated(Geometric(0.5); upper=100)
+    @test quantile(d_geo100, prevfloat(1.0)) === 52.0
+    @test cquantile(d_geo100, nextfloat(0.0)) === 100.0
+    @test invlogcdf(d_geo100, prevfloat(0.0)) === 100.0
+    d_geo10k = truncated(Geometric(0.5); upper=10000)
+    @test quantile(d_geo10k, prevfloat(1.0)) === 52.0
+    @test cquantile(d_geo10k, nextfloat(0.0)) === 1073.0
+    @test invlogcdf(d_geo10k, prevfloat(0.0)) === 1073.0
+
+    # Other bounded tails whose cdf rounds to 1 before the upper endpoint
+    d_pois100 = truncated(Poisson(2.0); upper=100)
+    @test (quantile(d_pois100, 1.0), cquantile(d_pois100, 0.0), invlogcdf(d_pois100, 0.0), invlogccdf(d_pois100, -Inf)) ===
+        (100, 100, 100, 100)
+    d_geo_deep = truncated(Geometric(0.5), 1000, 10000)
+    @test (quantile(d_geo_deep, 1.0), cquantile(d_geo_deep, 0.0), invlogcdf(d_geo_deep, 0.0), invlogccdf(d_geo_deep, -Inf)) ===
+        (10000.0, 10000.0, 10000.0, 10000.0)
+    @test quantile(d_geo_deep, prevfloat(1.0)) === 1052.0
+    d_geo_uf = truncated(Geometric(0.5), 1500, 10000)
+    @test (quantile(d_geo_uf, 1.0), cquantile(d_geo_uf, 0.0), invlogcdf(d_geo_uf, 0.0), invlogccdf(d_geo_uf, -Inf)) ===
+        (10000.0, 10000.0, 10000.0, 10000.0)
+
+    # Interior positive-mass plateaus near 1: cdf rounds multiple atoms to prevfloat(1.0, n)
+    # while ccdf/logccdf retain real tail mass. Compare all four inverses to 256-bit survival.
+    setprecision(BigFloat, 256) do
+        for p in (0.25, 0.125, 0.0625, 0.015625, 0.001953125)
+            u = Int(256 / p)
+            d = truncated(Geometric(p); upper=u)
+            b = 1 - big(p)
+            z = b^(u + 1)
+            for n in (1, 2, 4)
+                t = prevfloat(1.0, n)
+                q = 1 - t
+                k = ceil(Int, log(z + big(q) * (1 - z)) / log(b)) - 1
+                @test (b^(k + 1) - z) / (1 - z) < q < (b^k - z) / (1 - z)
+                ks = (quantile(d, t), cquantile(d, q), invlogcdf(d, log(t)), invlogccdf(d, log(q)))
+                @test all(==(k), ks)
+                @test ccdf(d, ks[1]) <= q
+            end
+            # Mirror lower-tail plateau for cquantile/invlogccdf near 1/0
+            d_neg = truncated(0.0 + (-1.0) * Geometric(p); lower=-Float64(u))
+            for n in (1, 2, 4)
+                q = prevfloat(1.0, n)
+                pt = 1 - q
+                m = floor(Int, log(z + big(pt) * (1 - z)) / log(b))
+                k = -Float64(m)
+                ks = (quantile(d_neg, pt), cquantile(d_neg, q), invlogcdf(d_neg, log(pt)), invlogccdf(d_neg, log(q)))
+                @test all(==(k), ks)
+            end
+        end
+
+        # Subnormal tail plateaus for cquantile(d, nextfloat(0.0, n)) and invlogcdf(d, prevfloat(0.0, n))
+        d_sub = truncated(Geometric(0.125); upper=10000)
+        b = 1 - big(0.125)
+        z = b^10001
+        for n in (1, 2, 4)
+            q = nextfloat(0.0, n)
+            lp = prevfloat(0.0, n)
+            k = Float64(ceil(Int, log(z + big(q) * (1 - z)) / log(b)) - 1)
+            @test cquantile(d_sub, q) === k
+            @test invlogcdf(d_sub, lp) === k
+            @test invlogccdf(d_sub, log(q)) === k
+        end
+    end
+
+    # NegativeBinomial interior plateau across all four coordinates (including logcdf disambiguation)
+    d_nb = truncated(NegativeBinomial(3, 0.2); upper=500)
+    for (n, k) in ((1, 194), (2, 191), (4, 188))
+        t = prevfloat(1.0, n)
+        q = 1 - t
+        @test (quantile(d_nb, t), cquantile(d_nb, q), invlogcdf(d_nb, log(t)), invlogccdf(d_nb, log(q))) ===
+            (k, k, k, k)
+    end
+
+    # Width-1 extreme-tail rounding (Geometric(0.3)), mid-range positive-mass plateau far from 1
+    # (Geometric(1e-16) at t=0.9), zero-interleaved positive rounding plateau, and exact 2-atom
+    # tie at 1 - 2^-30 preserving adjacent floats in all four coordinates.
+    setprecision(BigFloat, 256) do
+        d_g3 = truncated(Geometric(0.3); upper=1024)
+        b3 = 1 - big(0.3)
+        z3 = b3^1025
+        for n in (1, 2, 4, 8)
+            t = prevfloat(1.0, n)
+            q = 1 - t
+            k = Float64(ceil(Int, log(z3 + big(q) * (1 - z3)) / log(b3)) - 1)
+            @test (quantile(d_g3, t), cquantile(d_g3, q), invlogcdf(d_g3, log(t)), invlogccdf(d_g3, log(q))) ===
+                (k, k, k, k)
+        end
+    end
+    d_tiny = truncated(Geometric(1e-15); upper=10^16)
+    @test quantile(d_tiny, 31 / 32) === cquantile(d_tiny, 1 / 32)
+    @test ccdf(d_tiny, quantile(d_tiny, 31 / 32)) <= 1 / 32
+
+    ps_zi = vcat(1.0 - 4e-16, zeros(500), 1e-16, zeros(500), 1e-16, zeros(500), 2e-16, 0.0)
+    ps_zi ./= sum(ps_zi)
+    d_zi = truncated(Categorical(ps_zi); upper=1504)
+    @test quantile(d_zi, prevfloat(1.0)) === cquantile(d_zi, 1 - prevfloat(1.0))
+
+    q30 = 2.0^-30
+    p30 = 1.0 - q30
+    d30 = truncated(Categorical([p30 / 2, q30 / 2, 0.5]); upper=2)
+    lp30 = logcdf(d30, 1)
+    lq30 = logccdf(d30, 1)
+    @test quantile(d30, prevfloat(p30)) === 1
+    @test quantile(d30, p30) === 1
+    @test quantile(d30, nextfloat(p30)) === 2
+    @test cquantile(d30, nextfloat(q30)) === 1
+    @test cquantile(d30, q30) === 1
+    @test cquantile(d30, prevfloat(q30)) === 2
+    @test invlogcdf(d30, prevfloat(lp30)) === 1
+    @test invlogcdf(d30, lp30) === 1
+    @test invlogcdf(d30, nextfloat(lp30)) === 2
+    @test invlogccdf(d30, nextfloat(lq30)) === 1
+    @test invlogccdf(d30, lq30) === 1
+    @test invlogccdf(d30, prevfloat(lq30)) === 2
+
+    # Monotonicity and exact complement consistency across p = 0.5
+    for d in (
+        truncated(Categorical([0.125, 0.125, 0.75]); upper=2),
+        truncated(Geometric(0.5); upper=53),
+        truncated(Poisson(2.0); lower=1, upper=10),
+        truncated(10.0 + (-2.0) * Categorical([0.75, 0.125, 0.125]); upper=6.5),
+    )
+        ps = vcat([prevfloat(0.5, k) for k in 4:-1:1], [0.5], [nextfloat(0.5, k) for k in 1:4])
+        @test issorted([quantile(d, p) for p in ps])
+        @test issorted([cquantile(d, 1 - p) for p in ps])
+        for p in ps
+            p == 0.5 && continue
+            @test quantile(d, p) === cquantile(d, 1 - p)
+        end
+    end
+end
+
+@testset "scalable discrete inverse refinement complexity" begin
+    # Large zero-mass runs in Categorical: all four coordinates, tie & neighbor, backward & forward,
+    # with deterministic O(log n) evaluation counts (never O(n) calls / O(n^2) work).
+    for n in (1024, 4096)
+        dc = truncated(Categorical(vcat(0.125, zeros(n), 0.125, 0.75)); upper=n + 2)
+        p1 = cdf(dc, 1)
+        q1 = ccdf(dc, 1)
+        lp1 = logcdf(dc, 1)
+        lq1 = logccdf(dc, 1)
+        @test p1 === 0.5
+        @test q1 === 0.5
+        @test quantile(dc, p1) === 1
+        @test quantile(dc, nextfloat(p1)) === n + 2
+        @test cquantile(dc, q1) === 1
+        @test cquantile(dc, prevfloat(q1)) === n + 2
+        @test invlogcdf(dc, lp1) === 1
+        @test invlogcdf(dc, nextfloat(lp1)) === n + 2
+        @test invlogccdf(dc, lq1) === 1
+        @test invlogccdf(dc, prevfloat(lq1)) === n + 2
+
+        cap = 2 * ceil(Int, log2(n + 2)) + 4
+        for (f, cmp, tgt, tgt_adj, x_fn) in (
+            (cdf, >=, p1, nextfloat(p1), t -> Distributions._quantile(dc, log(t), log1p(-t))),
+            (ccdf, <=, q1, prevfloat(q1), t -> Distributions._quantile(dc, log1p(-t), log(t))),
+            (logcdf, >=, lp1, nextfloat(lp1), t -> Distributions._quantile(dc, t, Distributions.log1mexp(t))),
+            (logccdf, <=, lq1, prevfloat(lq1), t -> Distributions._quantile(dc, Distributions.log1mexp(t), t)),
+        )
+            c_bwd = Ref(0)
+            @test Distributions._refine_discrete_quantile(
+                dc, x_fn(tgt), (dist, y) -> (c_bwd[] += 1; f(dist, y)), cmp, tgt
+            ) === 1
+            @test c_bwd[] <= cap
+
+            # Adjacent float already starts at n + 2: cheap O(1) fast path (2 evaluations)
+            c_adj = Ref(0)
+            @test Distributions._refine_discrete_quantile(
+                dc, x_fn(tgt_adj), (dist, y) -> (c_adj[] += 1; f(dist, y)), cmp, tgt_adj
+            ) === n + 2
+            @test c_adj[] <= 2
+
+            # Forced forward search across the zero-mass run: also O(log n)
+            c_fwd = Ref(0)
+            @test Distributions._refine_discrete_quantile(
+                dc, 1, (dist, y) -> (c_fwd[] += 1; f(dist, y)), cmp, tgt_adj
+            ) === n + 2
+            @test c_fwd[] <= cap
+        end
+    end
+
+    # Upper-half zero-mass control (p = 0.75 / q = 0.25) and Float32 natural forward undershoot
+    dc75 = truncated(Categorical(vcat(0.1875, zeros(4096), 0.0625, 0.75)); upper=4098)
+    @test quantile(dc75, 0.75) === 1
+    @test quantile(dc75, nextfloat(0.75)) === 4098
+    @test cquantile(dc75, 0.25) === 1
+    @test cquantile(dc75, prevfloat(0.25)) === 4098
+
+    dc32 = truncated(Categorical(Float32[0.125f0; zeros(Float32, 4096); 0.125f0; 0.75f0]); upper=4098)
+    @test quantile(dc32, 0.5f0) === 1
+    @test quantile(dc32, nextfloat(0.5f0)) === 4098
+    x0_32 = Distributions._quantile(dc32, log(nextfloat(0.5f0)), log1p(-nextfloat(0.5f0)))
+    c32 = Ref(0)
+    @test Distributions._refine_discrete_quantile(
+        dc32, x0_32, (dist, y) -> (c32[] += 1; ccdf(dist, y)), <=, 1.0f0 - nextfloat(0.5f0)
+    ) === 4098
+    @test c32[] <= 30
+
+    # Ordinary ±1 tie stays O(1)
+    d_ord = truncated(Categorical([0.125, 0.125, 0.75]); upper=2)
+    c_ord = Ref(0)
+    @test Distributions._refine_discrete_quantile(
+        d_ord, 2, (dist, y) -> (c_ord[] += 1; cdf(dist, y)), >=, 0.5
+    ) === 1
+    @test c_ord[] <= 3
+
+    # Interior mid-plateau (4003 -> 2002 backward and 1 -> 2002 forward)
+    d_mid = truncated(Categorical(vcat(0.0625, zeros(2000), 0.0625, zeros(2000), 0.125, 0.75)); upper=4003)
+    c_mb = Ref(0)
+    c_mf = Ref(0)
+    @test Distributions._refine_discrete_quantile(
+        d_mid, 4003, (dist, y) -> (c_mb[] += 1; cdf(dist, y)), >=, 0.5
+    ) === 2002
+    @test Distributions._refine_discrete_quantile(
+        d_mid, 1, (dist, y) -> (c_mf[] += 1; cdf(dist, y)), >=, 0.5
+    ) === 2002
+    @test c_mb[] <= 30
+    @test c_mf[] <= 30
+
+    # Sparse irregular DiscreteNonParametric
+    xs_sp = vcat(0.0, collect(1.5:0.5:2049.0), 5000.0, 9999.0)
+    ps_sp = vcat(0.125, zeros(length(xs_sp) - 3), 0.125, 0.75)
+    d_sp = truncated(DiscreteNonParametric(xs_sp, ps_sp); upper=7500.0)
+    @test quantile(d_sp, 0.5) === 0.0
+    @test quantile(d_sp, nextfloat(0.5)) === 5000.0
+    c_sp_b = Ref(0)
+    c_sp_f = Ref(0)
+    @test Distributions._refine_discrete_quantile(
+        d_sp, 5000.0, (dist, y) -> (c_sp_b[] += 1; cdf(dist, y)), >=, 0.5
+    ) === 0.0
+    @test Distributions._refine_discrete_quantile(
+        d_sp, 0.0, (dist, y) -> (c_sp_f[] += 1; cdf(dist, y)), >=, nextfloat(0.5)
+    ) === 5000.0
+    @test c_sp_b[] <= 30
+    @test c_sp_f[] <= 30
+
+    # Positive and negative DiscreteAffineDistribution over large zero-mass Categorical
+    d_ap = truncated(1.0 + 2.0 * Categorical(vcat(0.125, zeros(4096), 0.125, 0.75)); upper=2.0 * 4098 + 1.5)
+    @test quantile(d_ap, 0.5) === 3.0
+    @test quantile(d_ap, nextfloat(0.5)) === 2.0 * 4098 + 1.0
+    c_ap_b = Ref(0)
+    c_ap_f = Ref(0)
+    @test Distributions._refine_discrete_quantile(
+        d_ap, 2.0 * 4098 + 1.0, (dist, y) -> (c_ap_b[] += 1; cdf(dist, y)), >=, 0.5
+    ) === 3.0
+    @test Distributions._refine_discrete_quantile(
+        d_ap, 3.0, (dist, y) -> (c_ap_f[] += 1; cdf(dist, y)), >=, nextfloat(0.5)
+    ) === 2.0 * 4098 + 1.0
+    @test c_ap_b[] <= 30
+    @test c_ap_f[] <= 30
+
+    d_an = truncated(10.0 + (-2.0) * Categorical(vcat(0.75, 0.125, zeros(4096), 0.125)); upper=6.5)
+    lo_an = 10.0 - 2.0 * 4099
+    @test quantile(d_an, 0.5) === lo_an
+    @test quantile(d_an, nextfloat(0.5)) === 6.0
+    c_an_b = Ref(0)
+    c_an_f = Ref(0)
+    @test Distributions._refine_discrete_quantile(
+        d_an, 6.0, (dist, y) -> (c_an_b[] += 1; cdf(dist, y)), >=, 0.5
+    ) === lo_an
+    @test Distributions._refine_discrete_quantile(
+        d_an, lo_an, (dist, y) -> (c_an_f[] += 1; cdf(dist, y)), >=, nextfloat(0.5)
+    ) === 6.0
+    @test c_an_b[] <= 30
+    @test c_an_f[] <= 30
+
+    # Integer-supported and affine-over-integer distributions (Geometric, Poisson, Skellam, Dirac)
+    d_geo_big = truncated(Geometric(0.5); upper=10000)
+    c_geo = Ref(0)
+    @test Distributions._refine_discrete_quantile(
+        d_geo_big, 10000.0, (dist, y) -> (c_geo[] += 1; cdf(dist, y)), >=, 0.5
+    ) === 0.0
+    @test c_geo[] <= 32
+
+    d_ag_neg = truncated(10.0 + (-2.0) * Geometric(0.5); lower=-190.0, upper=6.5)
+    p_ag = cdf(d_ag_neg, 2.0)
+    @test quantile(d_ag_neg, p_ag) === 2.0
+    @test quantile(d_ag_neg, nextfloat(p_ag)) === 4.0
+    c_ag = Ref(0)
+    @test Distributions._refine_discrete_quantile(
+        d_ag_neg, -190.0, (dist, y) -> (c_ag[] += 1; cdf(dist, y)), >=, nextfloat(p_ag)
+    ) === 4.0
+    @test c_ag[] <= 24
+
+    d_int_aff = truncated(1 + 2 * Poisson(2.0); lower=3, upper=51)
+    p_ia3 = cdf(d_int_aff, 3)
+    @test quantile(d_int_aff, p_ia3) === 3
+    @test quantile(d_int_aff, nextfloat(p_ia3)) === 5
+    p_ia7 = cdf(d_int_aff, 7)
+    @test quantile(d_int_aff, p_ia7) === 7
+    @test quantile(d_int_aff, nextfloat(p_ia7)) === 9
+    q_ia7 = ccdf(d_int_aff, 7)
+    @test cquantile(d_int_aff, q_ia7) === 7
+    @test cquantile(d_int_aff, prevfloat(q_ia7)) === 9
+
+    d_neg_int = truncated(-50 + Binomial(100, 0.5); lower=-40, upper=40)
+    p_ni = cdf(d_neg_int, -3)
+    @test quantile(d_neg_int, p_ni) === -3
+    @test quantile(d_neg_int, nextfloat(p_ni)) === -2
+    c_ni = Ref(0)
+    @test Distributions._refine_discrete_quantile(
+        d_neg_int, 40, (dist, y) -> (c_ni[] += 1; cdf(dist, y)), >=, p_ni
+    ) === -3
+    @test c_ni[] <= 20
+
+    d_dirac = truncated(Dirac(3.0), 1.0, 5.0)
+    @test (quantile(d_dirac, 0.5), cquantile(d_dirac, 0.5), invlogcdf(d_dirac, -1.0), invlogccdf(d_dirac, -1.0)) ===
+        (3.0, 3.0, 3.0, 3.0)
 end
