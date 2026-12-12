@@ -396,3 +396,151 @@ end
         end
     end
 end
+
+@testset "exact discrete jumps in truncated inverses" begin
+    # Fitted (1, 1, 6) categorical truncated at upper=2 has exact 0.5 mass at category 1
+    ss = suffstats(Categorical, 3, [1, 2, 3, 3, 3, 3, 3, 3])
+    d_fit = truncated(fit_mle(Categorical, ss); upper=2)
+    @test cdf(d_fit, 1) === 0.5
+    @test ccdf(d_fit, 1) === 0.5
+    @test @inferred(median(d_fit)) === 1
+    @test @inferred(quantile(d_fit, prevfloat(0.5))) === 1
+    @test @inferred(quantile(d_fit, 0.5)) === 1
+    @test @inferred(quantile(d_fit, nextfloat(0.5))) === 2
+    @test @inferred(cquantile(d_fit, nextfloat(0.5))) === 1
+    @test @inferred(cquantile(d_fit, 0.5)) === 1
+    @test @inferred(cquantile(d_fit, prevfloat(0.5))) === 2
+    lp_fit = logcdf(d_fit, 1)
+    @test @inferred(invlogcdf(d_fit, log(0.5))) === 1
+    @test @inferred(invlogcdf(d_fit, prevfloat(lp_fit))) === 1
+    @test @inferred(invlogcdf(d_fit, lp_fit)) === 1
+    @test @inferred(invlogcdf(d_fit, nextfloat(lp_fit))) === 2
+    lq_fit = logccdf(d_fit, 1)
+    @test @inferred(invlogccdf(d_fit, log(0.5))) === 1
+    @test @inferred(invlogccdf(d_fit, nextfloat(lq_fit))) === 1
+    @test @inferred(invlogccdf(d_fit, lq_fit)) === 1
+    @test @inferred(invlogccdf(d_fit, prevfloat(lq_fit))) === 2
+
+    # Float32: nextfloat(0.5f0) maps through log/exp back to 0.125f0, so checking in the
+    # original coordinate is required to avoid undershooting to 1
+    d_f32 = truncated(Categorical(Float32[1, 1, 6] ./ 8.0f0); upper=2)
+    @test cdf(d_f32, 1) === 0.5f0
+    @test ccdf(d_f32, 1) === 0.5f0
+    @test @inferred(median(d_f32)) === 1
+    @test @inferred(quantile(d_f32, prevfloat(0.5f0))) === 1
+    @test @inferred(quantile(d_f32, 0.5f0)) === 1
+    @test @inferred(quantile(d_f32, nextfloat(0.5f0))) === 2
+    @test @inferred(cquantile(d_f32, nextfloat(0.5f0))) === 1
+    @test @inferred(cquantile(d_f32, 0.5f0)) === 1
+    @test @inferred(cquantile(d_f32, prevfloat(0.5f0))) === 2
+    lp32 = logcdf(d_f32, 1)
+    @test @inferred(invlogcdf(d_f32, prevfloat(lp32))) === 1
+    @test @inferred(invlogcdf(d_f32, lp32)) === 1
+    @test @inferred(invlogcdf(d_f32, nextfloat(lp32))) === 2
+    lq32 = logccdf(d_f32, 1)
+    @test @inferred(invlogccdf(d_f32, nextfloat(lq32))) === 1
+    @test @inferred(invlogccdf(d_f32, lq32)) === 1
+    @test @inferred(invlogccdf(d_f32, prevfloat(lq32))) === 2
+
+    # Lower truncation above the median (upper-tail branch)
+    d_lo = truncated(Categorical([0.75, 0.125, 0.125]); lower=2)
+    @test cdf(d_lo, 2) === 0.5
+    @test ccdf(d_lo, 2) === 0.5
+    @test median(d_lo) === 2
+    @test quantile(d_lo, prevfloat(0.5)) === 2
+    @test quantile(d_lo, 0.5) === 2
+    @test quantile(d_lo, nextfloat(0.5)) === 3
+    @test cquantile(d_lo, nextfloat(0.5)) === 2
+    @test cquantile(d_lo, 0.5) === 2
+    @test cquantile(d_lo, prevfloat(0.5)) === 3
+    lp_lo = logcdf(d_lo, 2)
+    @test invlogcdf(d_lo, prevfloat(lp_lo)) === 2
+    @test invlogcdf(d_lo, lp_lo) === 2
+    @test invlogcdf(d_lo, nextfloat(lp_lo)) === 3
+    lq_lo = logccdf(d_lo, 2)
+    @test invlogccdf(d_lo, nextfloat(lq_lo)) === 2
+    @test invlogccdf(d_lo, lq_lo) === 2
+    @test invlogccdf(d_lo, prevfloat(lq_lo)) === 3
+
+    # Dyadic grids in Float32 and Float64: preserve every tie and distinguish adjacent floats
+    for T in (Float32, Float64)
+        for N in (8, 16, 32, 64, 128), K in (2, 4, 8, 16, 32, 64)
+            K < N || continue
+            for i in 1:(K - 1)
+                d = truncated(Categorical(T[i, K - i, N - K] ./ T(N)); upper=2)
+                p_exact = T(i) / T(K)
+                p1 = cdf(d, 1)
+                q1 = ccdf(d, 1)
+                lp1 = logcdf(d, 1)
+                lq1 = logccdf(d, 1)
+                if T === Float32 || p1 == p_exact
+                    @test quantile(d, p_exact) === 1
+                    @test quantile(d, nextfloat(p_exact)) === 2
+                end
+                @test quantile(d, prevfloat(p1)) === 1
+                @test quantile(d, p1) === 1
+                @test quantile(d, nextfloat(p1)) === 2
+                @test cquantile(d, nextfloat(q1)) === 1
+                @test cquantile(d, q1) === 1
+                @test cquantile(d, prevfloat(q1)) === 2
+                @test invlogcdf(d, prevfloat(lp1)) === 1
+                @test invlogcdf(d, lp1) === 1
+                @test invlogcdf(d, nextfloat(lp1)) === 2
+                @test invlogccdf(d, nextfloat(lq1)) === 1
+                @test invlogccdf(d, lq1) === 1
+                @test invlogccdf(d, prevfloat(lq1)) === 2
+            end
+        end
+    end
+
+    # Irregularly spaced discrete support, bounds between atoms, affine discrete, zero-mass atom
+    d_irr_u = truncated(DiscreteNonParametric([0, 5, 10], [0.125, 0.125, 0.75]); upper=7)
+    @test median(d_irr_u) === 0
+    @test quantile(d_irr_u, prevfloat(0.5)) === 0
+    @test quantile(d_irr_u, 0.5) === 0
+    @test quantile(d_irr_u, nextfloat(0.5)) === 5
+    @test cquantile(d_irr_u, 0.5) === 0
+    @test cquantile(d_irr_u, prevfloat(0.5)) === 5
+    @test invlogcdf(d_irr_u, logcdf(d_irr_u, 0)) === 0
+    @test invlogcdf(d_irr_u, nextfloat(logcdf(d_irr_u, 0))) === 5
+    @test invlogccdf(d_irr_u, logccdf(d_irr_u, 0)) === 0
+    @test invlogccdf(d_irr_u, prevfloat(logccdf(d_irr_u, 0))) === 5
+
+    d_irr_l = truncated(DiscreteNonParametric([0.0, 2.5, 10.0], [0.75, 0.125, 0.125]); lower=1.0)
+    @test median(d_irr_l) === 2.5
+    @test quantile(d_irr_l, 0.5) === 2.5
+    @test quantile(d_irr_l, nextfloat(0.5)) === 10.0
+
+    d_aff_pos = truncated(1.0 + 2.0 * Categorical([0.125, 0.125, 0.75]); upper=5.0)
+    @test median(d_aff_pos) === 3.0
+    @test quantile(d_aff_pos, 0.5) === 3.0
+    @test quantile(d_aff_pos, nextfloat(0.5)) === 5.0
+
+    d_aff_neg = truncated(10.0 + (-2.0) * Categorical([0.75, 0.125, 0.125]); upper=6.5)
+    @test median(d_aff_neg) === 4.0
+    @test quantile(d_aff_neg, 0.5) === 4.0
+    @test quantile(d_aff_neg, nextfloat(0.5)) === 6.0
+
+    d_zero_atom = truncated(Categorical([0.125, 0.0, 0.125, 0.75]); upper=3)
+    @test median(d_zero_atom) === 1
+    @test quantile(d_zero_atom, nextfloat(0.5)) === 3
+
+    # Deep discrete tail: exact jump and adjacent floats in all four coordinates
+    dp = truncated(Poisson(2.0); lower=100)
+    p100 = cdf(dp, 100)
+    @test quantile(dp, prevfloat(p100)) === 100
+    @test quantile(dp, p100) === 100
+    @test quantile(dp, nextfloat(p100)) === 101
+    q100 = ccdf(dp, 100)
+    @test cquantile(dp, nextfloat(q100)) === 100
+    @test cquantile(dp, q100) === 100
+    @test cquantile(dp, prevfloat(q100)) === 101
+    lp100 = logcdf(dp, 100)
+    @test invlogcdf(dp, prevfloat(lp100)) === 100
+    @test invlogcdf(dp, lp100) === 100
+    @test invlogcdf(dp, nextfloat(lp100)) === 101
+    lq100 = logccdf(dp, 100)
+    @test invlogccdf(dp, nextfloat(lq100)) === 100
+    @test invlogccdf(dp, lq100) === 100
+    @test invlogccdf(dp, prevfloat(lq100)) === 101
+end

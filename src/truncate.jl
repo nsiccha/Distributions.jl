@@ -55,8 +55,13 @@ function truncated(d::UnivariateDistribution, l::Real, ::Nothing)
     # (log)tp = (log) P(l ≤ X) where X ∼ d
     # Above the median, 1 - P(X < l) loses the mass in the tail (`loglcdf` rounds to zero), so
     # P(l ≤ X) is evaluated directly
-    logtp = loglcdf < -logtwo ? log1mexp(loglcdf) : _logccdf_inclusive(d, l)
-    tp = exp(logtp)
+    if loglcdf < -logtwo
+        logtp = log1mexp(loglcdf)
+        tp = exp(logtp)
+    else
+        logtp = _logccdf_inclusive(d, l)
+        tp = _ccdf_inclusive(d, l)
+    end
 
     l, loglcdf, lcdf, ucdf, tp, logtp = promote(l, loglcdf, lcdf, one(lcdf), tp, logtp)
     Truncated(d, l, nothing, loglcdf, lcdf, ucdf, tp, logtp)
@@ -228,23 +233,145 @@ function _quantile(d::Truncated, logp::Real, log1mp::Real)
     return _clamp_to_support(d, x)
 end
 
+# Adjacent support points of a discrete untruncated distribution `d0` strictly below/above `x`,
+# or `nothing` if none exists.
+function _prev_support_point(d0::DiscreteNonParametric, x::Real)
+    xs = support(d0)
+    i = searchsortedfirst(xs, x) - 1
+    return i >= firstindex(xs) ? xs[i] : nothing
+end
+function _next_support_point(d0::DiscreteNonParametric, x::Real)
+    xs = support(d0)
+    i = searchsortedlast(xs, x) + 1
+    return i <= lastindex(xs) ? xs[i] : nothing
+end
+
+_prev_support_point(d0::Dirac, x::Real) = d0.value < x ? d0.value : nothing
+_next_support_point(d0::Dirac, x::Real) = d0.value > x ? d0.value : nothing
+
+function _prev_support_point(d0::DiscreteAffineDistribution, x::Real)
+    isfinite(x) || return nothing
+    μ, σ = d0.μ, d0.σ
+    iszero(σ) && return μ < x ? μ : nothing
+    z = (x - μ) / σ
+    if insupport(d0.ρ, z)
+        y = μ + σ * z
+        y < x && return y
+    end
+    step = σ > 0 ? _prev_support_point : _next_support_point
+    zp = step(d0.ρ, z)
+    while zp !== nothing
+        y = μ + σ * zp
+        y < x && return y
+        zp = step(d0.ρ, zp)
+    end
+    return nothing
+end
+function _next_support_point(d0::DiscreteAffineDistribution, x::Real)
+    isfinite(x) || return nothing
+    μ, σ = d0.μ, d0.σ
+    iszero(σ) && return μ > x ? μ : nothing
+    z = (x - μ) / σ
+    if insupport(d0.ρ, z)
+        y = μ + σ * z
+        y > x && return y
+    end
+    step = σ > 0 ? _next_support_point : _prev_support_point
+    zn = step(d0.ρ, z)
+    while zn !== nothing
+        y = μ + σ * zn
+        y > x && return y
+        zn = step(d0.ρ, zn)
+    end
+    return nothing
+end
+
+function _prev_support_point(d0::DiscreteUnivariateDistribution, x::Real)
+    isfinite(x) || return nothing
+    lo = minimum(d0)
+    x <= lo && return nothing
+    if x isa Integer
+        x == typemin(x) && return nothing
+        y = x - one(x)
+    else
+        y = isinteger(x) ? x - one(x) : floor(x)
+    end
+    return y < x && y >= lo && insupport(d0, y) ? y : nothing
+end
+function _next_support_point(d0::DiscreteUnivariateDistribution, x::Real)
+    isfinite(x) || return nothing
+    hi = maximum(d0)
+    x >= hi && return nothing
+    if x isa Integer
+        x == typemax(x) && return nothing
+        y = x + one(x)
+    else
+        y = isinteger(x) ? x + one(x) : ceil(x)
+    end
+    return y > x && y <= hi && insupport(d0, y) ? y : nothing
+end
+
+# Refine a discrete truncated inverse candidate `x` in the caller's own probability or
+# log-probability coordinate so it is the smallest support atom of `d` satisfying
+# `cmp(f(d, y), target)`. Mapping through log-probabilities and back can overshoot or
+# undershoot an exact discrete jump by a rounding step; checking `f(d, y)` directly distinguishes
+# ties from adjacent floats without introducing a tolerance.
+_refine_discrete_quantile(::Truncated, x, f, cmp, target) = x
+function _refine_discrete_quantile(
+    d::Truncated{<:DiscreteUnivariateDistribution}, x, f, cmp, target
+)
+    (isfinite(d.logtp) && isfinite(x) && !isnan(target)) || return x
+    v = f(d, x)
+    isnan(v) && return x
+    d0 = d.untruncated
+    min_x, max_x = extrema(d)
+    if !cmp(v, target)
+        while true
+            x_next = _next_support_point(d0, x)
+            (x_next === nothing || x_next > max_x) && break
+            y = oftype(x, x_next)
+            vy = f(d, y)
+            isnan(vy) && break
+            x = y
+            cmp(vy, target) && break
+        end
+    else
+        while true
+            x_prev = _prev_support_point(d0, x)
+            (x_prev === nothing || x_prev < min_x) && break
+            y = oftype(x, x_prev)
+            vy = f(d, y)
+            if !isnan(vy) && cmp(vy, target)
+                x = y
+            else
+                break
+            end
+        end
+    end
+    return x
+end
+
 # the probabilities are promoted with `logtp` first, so that e.g. a `Float32` probability does
 # not limit the precision of a `Float64` distribution's quantile
 function quantile(d::Truncated, p::Real)
     p, _ = promote(p, d.logtp)
-    return _quantile(d, log(p), log1p(-p))
+    x = _quantile(d, log(p), log1p(-p))
+    return iszero(p) ? x : _refine_discrete_quantile(d, x, cdf, >=, p)
 end
 function cquantile(d::Truncated, q::Real)
     q, _ = promote(q, d.logtp)
-    return _quantile(d, log1p(-q), log(q))
+    x = _quantile(d, log1p(-q), log(q))
+    return isone(q) ? x : _refine_discrete_quantile(d, x, ccdf, <=, q)
 end
 function invlogcdf(d::Truncated, lp::Real)
     lp, _ = promote(lp, d.logtp)
-    return _quantile(d, lp, log1mexp(lp))
+    x = _quantile(d, lp, log1mexp(lp))
+    return lp == -Inf ? x : _refine_discrete_quantile(d, x, logcdf, >=, lp)
 end
 function invlogccdf(d::Truncated, lq::Real)
     lq, _ = promote(lq, d.logtp)
-    return _quantile(d, log1mexp(lq), lq)
+    x = _quantile(d, log1mexp(lq), lq)
+    return iszero(lq) ? x : _refine_discrete_quantile(d, x, logccdf, <=, lq)
 end
 
 pdf(d::Truncated, x::Real) = exp(logpdf(d, x))
