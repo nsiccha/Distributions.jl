@@ -10,7 +10,7 @@
     "ref": "master",
     "sha": "f530f1b2b5e4a5548c331bf54271e3620f7dc975"
   },
-  "prepared_at": "2026-12-12T16:07:27Z",
+  "prepared_at": "2026-12-13T11:23:24Z",
   "problems": [
     {
       "id": "dirichlet-multinomial-support",
@@ -207,7 +207,7 @@
             ]
           }
         ],
-        "why_together": "The first tail commit supplies the strict endpoint handling and inclusive normalization with a discrete reference test. The second restores the exact value one at the lower bound for distributions without mass there. The third keeps above-median one-sided lower truncation mass exact and adds discrete truncated inverse refinement. The fourth preserves upper endpoints, isolated evaluated ties, and interior/subnormal tail mass across all four inverse coordinates while making discrete refinement logarithmic on large zero-mass runs. Apply all four once for all truncation-tail entries."
+        "why_together": "The first tail commit supplies the strict endpoint handling and inclusive normalization with a discrete reference test. The second restores the exact value one at the lower bound for distributions without mass there. The third keeps above-median one-sided lower truncation mass exact and adds discrete truncated inverse refinement. The fourth preserves upper endpoints, isolated evaluated ties, and interior/subnormal tail mass across all four inverse coordinates while making discrete refinement logarithmic on large zero-mass runs. Apply all four once for all truncation-tail entries. When applying the first commit to 0.25.136, keep the upstream project version."
       },
       "depends_on": [],
       "requires": [],
@@ -284,7 +284,7 @@
             ]
           }
         ],
-        "why_together": "The first tail commit supplies the shared quantile code and discrete inversion tests. The second corrects the complementary CDF at the lower bound. The third fixes rounding overshoot and undershoot of the log-space inverse transform at exact discrete CDF jumps across all four inverse functions. The fourth preserves both endpoints and isolated evaluated ties while disambiguating positive-mass rounding plateaus and extreme-tail/subnormal ties via the smaller or log tail (treating genuine zero-mass runs separately), and replaces linear stepping with an O(1) fast path plus logarithmic exponential bracketing and binary search across ordered discrete supports (including sparse, affine, integer and zero-mass cases) while keeping inherited zero-probability endpoint behavior unchanged."
+        "why_together": "The first tail commit supplies the shared quantile code and discrete inversion tests. The second corrects the complementary CDF at the lower bound. The third fixes rounding overshoot and undershoot of the log-space inverse transform at exact discrete CDF jumps across all four inverse functions. The fourth preserves both endpoints and isolated evaluated ties while disambiguating positive-mass rounding plateaus and extreme-tail/subnormal ties via the smaller or log tail (treating genuine zero-mass runs separately), and replaces linear stepping with an O(1) fast path plus logarithmic exponential bracketing and binary search across ordered discrete supports (including sparse, affine, integer and zero-mass cases) while keeping inherited zero-probability endpoint behavior unchanged. When applying the first commit to 0.25.136, keep the upstream project version."
       },
       "depends_on": [],
       "requires": [],
@@ -411,7 +411,7 @@
             ]
           }
         ],
-        "why_together": "One commit holds the `[sources]` entry that selects the fixed SpecialFunctions and the tests that need it. The `[sources]` entry serves this fork only and is not meant for upstream. The tests can go upstream, without their broken marker, once a SpecialFunctions release carries the fix. The later integration commit provisions maintained sources for root/docs/perf jobs and tests huge finite arguments without changing distribution formulas."
+        "why_together": "Apply these two commits once for both the gamma and F/Student-t entries. The first adds the SpecialFunctions source and far-tail tests. The second extends the gamma tests to extreme finite arguments and provisions both forks in CI. For the gamma tests alone, take the gamma.jl changes from both commits. Keep the source overrides and CI setup on the fork. Once a SpecialFunctions release includes the fix, remove the conditional broken markers from the tests proposed upstream."
       },
       "depends_on": [
         "nsiccha/SpecialFunctions.jl#upper-incomplete-gamma"
@@ -562,10 +562,22 @@
       "title": "Extreme F and Student-t tails need the maintained StatsFuns transform repair",
       "summary": "Forward transforms that form a large ratio or square can lose representable finite-input tails. This integration selects the StatsFuns dogfood repair and checks public FDist(2,2) and TDist(1) probabilities and log probabilities against closed forms through floatmax(Float64).",
       "repairs": [],
-      "upstream_refs": [],
+      "upstream_refs": [
+        {
+          "url": "https://github.com/JuliaStats/StatsFuns.jl/issues/239",
+          "relation": "related"
+        }
+      ],
       "fix": {
         "branch": "dogfood",
         "commits": [
+          {
+            "sha": "b50af1c1652f9524d3b0a84411608e8de454ad0b",
+            "title": "Test the far gamma-family log tails against the SpecialFunctions fork",
+            "original": [
+              "b50af1c1652f9524d3b0a84411608e8de454ad0b"
+            ]
+          },
           {
             "sha": "42eb27aeeb9c6da302eb81a3e9bfb77bac25c419",
             "title": "Exercise maintained numerical forks across CI environments",
@@ -574,7 +586,7 @@
             ]
           }
         ],
-        "why_together": "The StatsFuns source declaration, shared CI source provisioning and public regression tests ship together. Apply this commit only once; it also extends the gamma-family integration."
+        "why_together": "Apply these two commits once for both the gamma and F/Student-t entries. The first adds the SpecialFunctions source and gamma tests that the second edits. The second adds the StatsFuns source, shared CI setup and F/Student-t tests. For the F/Student-t tests alone, take just the fdist.jl and tdist.jl changes from the second commit and use the listed StatsFuns fix."
       },
       "depends_on": [
         "nsiccha/StatsFuns.jl#f-student-t-tails"
