@@ -10,7 +10,7 @@
     "ref": "master",
     "sha": "f530f1b2b5e4a5548c331bf54271e3620f7dc975"
   },
-  "prepared_at": "2026-12-13T11:23:24Z",
+  "prepared_at": "2026-12-20T11:18:48Z",
   "problems": [
     {
       "id": "dirichlet-multinomial-support",
@@ -26,7 +26,7 @@
       ],
       "draft": {
         "title": "DirichletMultinomial gives positive probability to counts with the wrong total",
-        "body": "On Distributions.jl 0.25.136 with Julia 1.10.12:\n\n```julia\nusing Distributions\nd = DirichletMultinomial(2, ones(2))\nx = [1, 0]\n(insupport(d, x), pdf(d, x), logpdf(d, x))\n```\n\nThis returns `(false, 0.33333333333333337, -1.0986122886681096)`. The observation accounts for only one of two trials. Its probability should be zero and its log probability should be `-Inf`.\n\nThe proposed fix checks the existing support predicate before evaluating the log-gamma expression. It returns negative infinity in the promoted result type for an out-of-support observation.",
+        "body": "On Distributions.jl 0.25.136 with Julia 1.10.12:\n\n```julia\nusing Distributions\nd = DirichletMultinomial(2, ones(2))\nx = [1, 0]\n(insupport(d, x), pdf(d, x), logpdf(d, x))\n```\n\nThis returns `(false, 0.33333333333333337, -1.0986122886681096)`. The observation accounts for only one of two trials. Its probability should be zero and its log probability should be `-Inf`.",
         "prepared_at": "2026-11-28T13:20:24Z"
       },
       "fix": {
