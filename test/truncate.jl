@@ -713,6 +713,42 @@ end
     end
 end
 
+@testset "search for the refined discrete quantile" begin
+    # agrees with a linear scan in both directions, with a logarithmic number of evaluations
+    for n in (0, 1, 2, 3, 7, 8, 100), k in 0:n, limit in (n, -n)
+        calls = Ref(0)
+        isbefore(i) = (calls[] += 1; abs(i) <= k)
+        @test Distributions._last_true(isbefore, 0, limit) == sign(limit) * k
+        @test calls[] <= 2 * log2(k + 1) + 1
+    end
+
+    # Every atom is the quantile of its own cdf, and the next larger probability belongs to the
+    # next atom: for integers, reversed and scaled integers, irregular atoms, and nested
+    # transformations or ones of a lower precision than the quantiles. Closer to one,
+    # probabilities do not separate the atoms.
+    xs = [-3.0, 0.5, 2.5, 7.0, 7.5]
+    ps = [0.2, 0.3, 0.1, 0.3, 0.1]
+    nested = Distributions.AffineDistribution{Float64}(1.0, 2.0, 3.0 + (-0.5) * Geometric(0.3))
+    for (d, atoms) in (
+        (truncated(Poisson(3.0); lower=1, upper=20), 1:20),
+        (truncated(0 + (-1) * Poisson(3.0); lower=-20, upper=-1), -20:-1),
+        (truncated(2 + (-3) * Binomial(12, 0.4); lower=-30, upper=0), -28:3:-1),
+        (truncated(1.0 + 0.5 * Geometric(0.3); lower=2.0, upper=9.0), 2.0:0.5:9.0),
+        (truncated(DiscreteNonParametric(xs, ps); lower=-1.0), xs[2:5]),
+        (truncated(1.0 + (-2.0) * DiscreteNonParametric(xs, ps); upper=6.0), 1 .- 2 .* xs[5:-1:2]),
+        (truncated(nested; lower=-9.0), -9.0:1.0:7.0),
+        (truncated(0.0f0 + 0.3f0 * Geometric(0.2); upper=9.5), [0.3f0 * k for k in 0.0:31.0]),
+    )
+        @test sum(y -> pdf(d, y), atoms) ≈ 1
+        for (y, y_next) in zip(atoms, atoms[2:end])
+            p = cdf(d, y)
+            1 - p > 1e-6 || break
+            @test quantile(d, p) == y
+            @test quantile(d, nextfloat(p)) == y_next
+        end
+    end
+end
+
 @testset "scalable discrete inverse refinement complexity" begin
     # Large zero-mass runs in Categorical: all four coordinates, tie & neighbor, backward & forward,
     # with deterministic O(log n) evaluation counts (never O(n) calls / O(n^2) work).

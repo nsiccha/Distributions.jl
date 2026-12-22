@@ -233,620 +233,223 @@ function _quantile(d::Truncated, logp::Real, log1mp::Real)
     return _clamp_to_support(d, x)
 end
 
-# Overflow-safe integer index helpers for scalable discrete inverse refinement.
-_index_dist(a::T, b::T) where {T<:Base.BitSigned} =
-    a <= b ? (unsigned(b) - unsigned(a)) : (unsigned(a) - unsigned(b))
-_index_dist(a::T, b::T) where {T<:Base.BitUnsigned} =
-    a <= b ? (b - a) : (a - b)
-_index_dist(a::Integer, b::Integer) = abs(b - a)
+# The candidates of `_quantile` are computed from log probabilities of the untruncated
+# distribution, and rounding can move them across a jump of the distribution functions of a
+# discrete distribution. The functions below move a candidate to the smallest atom that satisfies
+# the definition of the quantile, P(X ≤ x) ≥ p, evaluated with the distribution functions of `d`.
 
-function _step_toward(a::T, limit::T, step) where {T<:Base.BitSigned}
-    dist = _index_dist(a, limit)
-    delta = min(oftype(dist, step), dist)
-    return a <= limit ? signed(unsigned(a) + delta) : signed(unsigned(a) - delta)
+# The atoms of a discrete distribution are addressed by integer indices, in increasing or
+# decreasing order. By default they are the integers in its support, limited to those that the
+# type `T` of the quantile represents exactly. Differences of these indices cannot overflow.
+_exact_integers(::Type{<:Real}) = _exact_integers(Int64)
+_exact_integers(::Type{T}) where {T<:Base.BitInteger64} = Int128(typemin(T)), Int128(typemax(T))
+function _exact_integers(::Type{T}) where {T<:Base.IEEEFloat}
+    return -Int128(maxintfloat(T)), Int128(maxintfloat(T))
 end
-function _step_toward(a::T, limit::T, step) where {T<:Base.BitUnsigned}
-    dist = _index_dist(a, limit)
-    delta = min(oftype(dist, step), dist)
-    return a <= limit ? (a + delta) : (a - delta)
-end
-function _step_toward(a::Integer, limit::Integer, step)
-    dist = abs(limit - a)
-    delta = min(oftype(dist, step), dist)
-    return a <= limit ? (a + delta) : (a - delta)
+_exact_integers(T::Type{BigFloat}) = -BigInt(maxintfloat(T)), BigInt(maxintfloat(T))
+
+# `x` rounded to an integer in `[lo, hi]`, and `lo` if `x` is NaN
+function _round_between(rounding::F, x::Real, lo::I, hi::I) where {F,I<:Integer}
+    return x > lo ? (x < hi ? rounding(I, x) : hi) : lo
 end
 
-function _index_midpoint(a::T, b::T) where {T<:Base.BitSigned}
-    lo, hi = a <= b ? (a, b) : (b, a)
-    return (lo >> 1) + (hi >> 1) + (lo & hi & one(T))
+# first and last index
+function _atom_indices(::Type{T}, d::DiscreteUnivariateDistribution) where {T<:Real}
+    lo, hi = _exact_integers(T)
+    return _round_between(ceil, minimum(d), lo, hi), _round_between(floor, maximum(d), lo, hi)
 end
-function _index_midpoint(a::T, b::T) where {T<:Base.BitUnsigned}
-    lo, hi = a <= b ? (a, b) : (b, a)
-    return lo + ((hi - lo) >>> 1)
+function _atom_indices(::Type{<:Real}, d::DiscreteNonParametric)
+    return firstindex(support(d)), lastindex(support(d))
 end
-function _index_midpoint(a::Integer, b::Integer)
-    lo, hi = a <= b ? (a, b) : (b, a)
-    return lo + fld(hi - lo, 2)
-end
-
-_double_step(step::T) where {T<:Base.BitUnsigned} =
-    step <= (typemax(T) >> 1) ? (step << 1) : typemax(T)
-_double_step(step::Integer) = step << 1
-
-# Binary search on `[lo, hi]` for the smallest index where a monotone non-decreasing
-# predicate holds, or the largest index where a monotone non-increasing predicate holds.
-function _first_index_pred(pred::P, lo::I, hi::I) where {P,I<:Integer}
-    lo > hi && return nothing
-    pred(lo) && return lo
-    pred(hi) || return nothing
-    while _index_dist(lo, hi) > 1
-        mid = _index_midpoint(lo, hi)
-        if pred(mid)
-            hi = mid
-        else
-            lo = mid
-        end
-    end
-    return hi
-end
-function _last_index_pred(pred::P, lo::I, hi::I) where {P,I<:Integer}
-    lo > hi && return nothing
-    pred(hi) && return hi
-    pred(lo) || return nothing
-    while _index_dist(lo, hi) > 1
-        mid = _index_midpoint(lo, hi)
-        if pred(mid)
-            lo = mid
-        else
-            hi = mid
-        end
-    end
-    return lo
+function _atom_indices(::Type{T}, d::DiscreteAffineDistribution) where {T<:Real}
+    return _atom_indices(T, d.ρ)
 end
 
-# Starting at `k_est` between `k_false_side` and `k_true_side`, find the index closest to
-# `k_false_side` where `pred` holds (assuming `pred` transitions from false on `k_false_side`
-# to true on `k_true_side`). Brackets locally by powers of two before bisecting so distant
-# caps such as `typemax(Int64)` are never evaluated unless needed.
-function _find_boundary_toward(
-    pred::P, k_est::I, k_true_side::I, k_false_side::I
-) where {P,I<:Integer}
-    if pred(k_est)
-        k_est == k_false_side && return k_est
-        first_t = k_est
-        last_f = k_false_side
-        step = one(_index_dist(k_est, k_false_side))
-        while true
-            probe = _step_toward(first_t, k_false_side, step)
-            if pred(probe)
-                first_t = probe
-                first_t == k_false_side && return first_t
-                step = _double_step(step)
-            else
-                last_f = probe
-                break
-            end
-        end
-    else
-        k_est == k_true_side && return nothing
-        last_f = k_est
-        first_t = k_true_side
-        step = one(_index_dist(k_est, k_true_side))
-        while true
-            probe = _step_toward(last_f, k_true_side, step)
-            if !pred(probe)
-                last_f = probe
-                last_f == k_true_side && return nothing
-                step = _double_step(step)
-            else
-                first_t = probe
-                break
-            end
-        end
-    end
-    while _index_dist(last_f, first_t) > 1
-        mid = _index_midpoint(last_f, first_t)
-        if pred(mid)
-            first_t = mid
-        else
-            last_f = mid
-        end
-    end
-    return first_t
+# atom with index `i`
+function _atom(::Type{T}, ::DiscreteUnivariateDistribution, i::Integer) where {T<:Real}
+    return T <: AbstractFloat ? T(i) : i
+end
+_atom(::Type{<:Real}, d::DiscreteNonParametric, i::Integer) = support(d)[i]
+function _atom(::Type{T}, d::DiscreteAffineDistribution, i::Integer) where {T<:Real}
+    return d.μ + d.σ * _atom(T, d.ρ, i)
 end
 
-# Search along ordered indices from `i_start` toward `i_limit` (inclusive, in either order)
-# for the first valid support point satisfying `cmp(f(d, y), target)`. Checks `i_start`
-# first (O(1) for ordinary ±1 ties), then brackets exponentially and bisects (O(log distance)).
-# If no valid point up to `i_limit` satisfies `cmp`, returns the furthest valid non-NaN point.
-function _search_first_true(
-    d::Truncated, x, f::F, cmp::C, target, point::G, i_start::I, i_limit::I
-) where {F,C,G,I<:Integer}
-    valid, y = point(i_start)
-    valid || return x
-    vy = f(d, y)
-    isnan(vy) && return x
-    cmp(vy, target) && return y
-    i_start == i_limit && return y
+# an estimate of the index of the atom `x`
+function _atom_index(::Type{T}, ::DiscreteUnivariateDistribution, x::Real) where {T<:Real}
+    return _round_between(round, x, _exact_integers(T)...)
+end
+function _atom_index(::Type{<:Real}, d::DiscreteNonParametric, x::Real)
+    return searchsortedfirst(support(d), x)
+end
+function _atom_index(::Type{T}, d::DiscreteAffineDistribution, x::Real) where {T<:Real}
+    return _atom_index(T, d.ρ, (x - d.μ) / d.σ)
+end
 
-    lo = i_start
-    lo_val = y
-    hi = i_limit
-    hi_val = y
-    found_true = false
-    step = one(_index_dist(i_start, i_limit))
-    while true
-        probe = _step_toward(lo, i_limit, step)
-        vp_valid, yp = point(probe)
-        if !vp_valid
-            hi = probe
+# whether index `i` belongs to an atom: the support may lack integers between its bounds
+_isatom(d::DiscreteUnivariateDistribution, i::Integer) = insupport(d, i)
+_isatom(::DiscreteNonParametric, ::Integer) = true
+_isatom(d::DiscreteAffineDistribution, i::Integer) = _isatom(d.ρ, i)
+
+# atom with index `i` as a quantile of type `T`, and `nothing` if it is truncated or if `T`
+# cannot represent it
+function _truncated_atom(::Type{T}, d::Truncated, i::Integer) where {T<:Real}
+    y = _atom(T, d.untruncated, i)
+    _in_closed_interval(y, d.lower, d.upper) || return nothing
+    T <: Base.BitInteger && !(typemin(T) <= y <= typemax(T)) && return nothing
+    return convert(T, y)
+end
+
+# The last index from `i` towards `limit` (in either direction) for which `pred` holds, where
+# `pred` holds for `i` and, once it does not hold for an index, for none beyond it. The step is
+# doubled until `pred` does not hold and the enclosed indices are bisected, so the number of
+# evaluations is logarithmic in the distance.
+function _last_true(pred::P, i::I, limit::I) where {P,I<:Integer}
+    step = i <= limit ? one(I) : -one(I)
+    stop = limit + step
+    while i != limit
+        j = step > 0 ? min(i + step, limit) : max(i + step, limit)
+        if !pred(j)
+            stop = j
             break
         end
-        vp = f(d, yp)
-        if isnan(vp)
-            hi = probe
-            break
-        elseif cmp(vp, target)
-            hi = probe
-            hi_val = yp
-            found_true = true
-            break
+        i = j
+        step *= 2
+    end
+    while abs(stop - i) > 1
+        j = i + div(stop - i, 2)
+        if pred(j)
+            i = j
         else
-            lo = probe
-            lo_val = yp
-            lo == i_limit && return lo_val
-            step = _double_step(step)
+            stop = j
         end
     end
-
-    while _index_dist(lo, hi) > 1
-        mid = _index_midpoint(lo, hi)
-        vm_valid, ym = point(mid)
-        if !vm_valid
-            hi = mid
-            found_true = false
-            continue
-        end
-        vm = f(d, ym)
-        if isnan(vm)
-            hi = mid
-            found_true = false
-        elseif cmp(vm, target)
-            hi = mid
-            hi_val = ym
-            found_true = true
-        else
-            lo = mid
-            lo_val = ym
-        end
-    end
-    return found_true ? hi_val : lo_val
+    return i
 end
 
-# Search along ordered indices from `i_start` toward `i_limit` (inclusive, in either order)
-# for the furthest valid support point still satisfying `cmp(f(d, y), target)`, returning `x`
-# if `i_start` itself fails. Checks `i_start` first (O(1) fast path), then brackets
-# exponentially and bisects (O(log distance)).
-function _search_last_true(
-    d::Truncated, x, f::F, cmp::C, target, point::G, i_start::I, i_limit::I
-) where {F,C,G,I<:Integer}
-    valid, y = point(i_start)
-    valid || return x
-    vy = f(d, y)
-    (isnan(vy) || !cmp(vy, target)) && return x
-    i_start == i_limit && return y
-
-    last_true = i_start
-    best = y
-    first_false = i_limit
-    step = one(_index_dist(i_start, i_limit))
-    while true
-        probe = _step_toward(last_true, i_limit, step)
-        vp_valid, yp = point(probe)
-        if vp_valid
-            vp = f(d, yp)
-            if !isnan(vp) && cmp(vp, target)
-                last_true = probe
-                best = yp
-                last_true == i_limit && return best
-                step = _double_step(step)
-                continue
-            end
-        end
-        first_false = probe
-        break
-    end
-
-    while _index_dist(last_true, first_false) > 1
-        mid = _index_midpoint(last_true, first_false)
-        vm_valid, ym = point(mid)
-        if vm_valid
-            vm = f(d, ym)
-            if !isnan(vm) && cmp(vm, target)
-                last_true = mid
-                best = ym
-                continue
-            end
-        end
-        first_false = mid
-    end
-    return best
+# The indices of the first and of the last atom of the untruncated distribution above `x`, or of
+# those below `x` in reverse order, and `nothing` if there are none
+function _atoms_beyond(d::Truncated, x::T, above::Bool) where {T<:Real}
+    d0 = d.untruncated
+    lo, hi = _atom_indices(T, d0)
+    lo <= hi || return nothing
+    isincreasing = _atom(T, d0, lo) <= _atom(T, d0, hi)
+    near, far = above == isincreasing ? (lo, hi) : (hi, lo)
+    isbeyond(i) = above ? _atom(T, d0, i) > x : _atom(T, d0, i) < x
+    estimate = clamp(_atom_index(T, d0, x), lo, hi)
+    isbeyond(estimate) && return _last_true(isbeyond, estimate, near), far
+    last_not_beyond = _last_true(!isbeyond, estimate, far)
+    return last_not_beyond == far ? nothing : (last_not_beyond + cmp(far, near), far)
 end
 
-function _integer_index_range_capped(
-    ::Type{I}, x::Real, min_x::Real, max_x::Real, lo_cap::I, hi_cap::I, forward::Bool
-) where {I<:Integer}
-    (isnan(min_x) || isnan(max_x)) && return nothing
-    min_x > hi_cap && return nothing
-    max_x < lo_cap && return nothing
-    lo_k = min_x <= lo_cap ? lo_cap : ceil(I, min_x)
-    hi_k = max_x >= hi_cap ? hi_cap : floor(I, max_x)
-    lo_k > hi_k && return nothing
-    if forward
-        x >= hi_cap && return nothing
-        i_next = isinteger(x) ? convert(I, x) + one(I) : ceil(I, x)
-        i_start = max(lo_k, i_next)
-        return i_start > hi_k ? nothing : (i_start, hi_k)
-    else
-        x <= lo_cap && return nothing
-        i_prev = isinteger(x) ? convert(I, x) - one(I) : floor(I, x)
-        i_start = min(hi_k, i_prev)
-        return i_start < lo_k ? nothing : (i_start, lo_k)
-    end
-end
-_integer_index_range(x::T, min_x::Real, max_x::Real, forward::Bool) where {T<:Base.BitInteger} =
-    _integer_index_range_capped(T, x, min_x, max_x, typemin(T), typemax(T), forward)
-function _integer_index_range(x::T, min_x::Real, max_x::Real, forward::Bool) where {T<:Base.IEEEFloat}
-    max_int = maxintfloat(T)
-    abs(x) > max_int && return nothing
-    hi_cap = Int64(max_int)
-    return _integer_index_range_capped(Int64, x, min_x, max_x, -hi_cap, hi_cap, forward)
-end
-function _integer_index_range(x::AbstractFloat, min_x::Real, max_x::Real, forward::Bool)
-    max_int = maxintfloat(x)
-    abs(x) > max_int && return nothing
-    hi_cap = BigInt(max_int)
-    return _integer_index_range_capped(BigInt, x, min_x, max_x, -hi_cap, hi_cap, forward)
-end
-_integer_index_range(x::Real, min_x::Real, max_x::Real, forward::Bool) =
-    _integer_index_range_capped(Int64, x, min_x, max_x, typemin(Int64), typemax(Int64), forward)
-
-function _with_discrete_axis(
-    cb::CB, d0::DiscreteNonParametric, x, min_x, max_x, forward::Bool
-) where {CB}
-    xs = support(d0)
-    lo_idx = searchsortedfirst(xs, min_x)
-    hi_idx = searchsortedlast(xs, max_x)
-    lo_idx > hi_idx && return nothing
-    point = i -> (true, oftype(x, xs[i]))
-    if forward
-        i_start = max(lo_idx, searchsortedlast(xs, x) + 1)
-        i_start > hi_idx && return nothing
-        return cb(point, i_start, hi_idx)
-    else
-        i_start = min(hi_idx, searchsortedfirst(xs, x) - 1)
-        i_start < lo_idx && return nothing
-        return cb(point, i_start, lo_idx)
-    end
-end
-
-function _with_affine_rho_axis(
-    cb::CB, μ, σ, ρ::DiscreteNonParametric, x, min_x, max_x, forward::Bool
-) where {CB}
-    xs = support(ρ)
-    lo_all = firstindex(xs)
-    hi_all = lastindex(xs)
-    lo_all > hi_all && return nothing
-    val_at = i -> oftype(x, μ + σ * xs[i])
-    point = i -> (true, val_at(i))
-    if σ > 0
-        lo_i = _first_index_pred(i -> val_at(i) >= min_x, lo_all, hi_all)
-        lo_i === nothing && return nothing
-        hi_i = _last_index_pred(i -> val_at(i) <= max_x, lo_i, hi_all)
-        hi_i === nothing && return nothing
-        if forward
-            i_start = _first_index_pred(i -> val_at(i) > x, lo_i, hi_i)
-            i_start === nothing && return nothing
-            return cb(point, i_start, hi_i)
-        else
-            i_start = _last_index_pred(i -> val_at(i) < x, lo_i, hi_i)
-            i_start === nothing && return nothing
-            return cb(point, i_start, lo_i)
-        end
-    else
-        lo_i = _first_index_pred(i -> val_at(i) <= max_x, lo_all, hi_all)
-        lo_i === nothing && return nothing
-        hi_i = _last_index_pred(i -> val_at(i) >= min_x, lo_i, hi_all)
-        hi_i === nothing && return nothing
-        if forward
-            i_start = _last_index_pred(i -> val_at(i) > x, lo_i, hi_i)
-            i_start === nothing && return nothing
-            return cb(point, i_start, lo_i)
-        else
-            i_start = _first_index_pred(i -> val_at(i) < x, lo_i, hi_i)
-            i_start === nothing && return nothing
-            return cb(point, i_start, hi_i)
-        end
-    end
-end
-
-_clamp_round_int64(z::Real, lo::Int64, hi::Int64) =
-    z <= lo ? lo : z >= hi ? hi : round(Int64, z)
-
-_affine_cmp_val(μ::Base.BitInteger, σ::Base.BitInteger, k::Int64, ::Base.BitInteger) =
-    widen(μ) + widen(σ) * widen(k)
-_affine_cmp_val(μ, σ, k::Int64, x) = oftype(x, μ + σ * k)
-
-function _affine_safe_point(
-    μ::Base.BitInteger, σ::Base.BitInteger, k::Int64, x::T, ρ, min_x, max_x
-) where {T<:Base.BitInteger}
-    insupport(ρ, k) || return (false, x)
-    yw = widen(μ) + widen(σ) * widen(k)
-    if typemin(T) <= yw <= typemax(T)
-        y = T(yw)
-        return (min_x <= y <= max_x, y)
-    end
-    return (false, x)
-end
-function _affine_safe_point(μ, σ, k::Int64, x, ρ, min_x, max_x)
-    insupport(ρ, k) || return (false, x)
-    y = oftype(x, μ + σ * k)
-    return (isfinite(y) && min_x <= y <= max_x, y)
-end
-
-function _with_affine_rho_axis(
-    cb::CB, μ, σ, ρ::DiscreteUnivariateDistribution, x, min_x, max_x, forward::Bool
-) where {CB}
-    (isfinite(μ) && isfinite(σ)) || return nothing
-    min_ρ, max_ρ = extrema(ρ)
-    (isnan(min_ρ) || isnan(max_ρ)) && return nothing
-    min_ρ > typemax(Int64) && return nothing
-    max_ρ < typemin(Int64) && return nothing
-    lo_ρ = min_ρ <= typemin(Int64) ? typemin(Int64) : ceil(Int64, min_ρ)
-    hi_ρ = max_ρ >= typemax(Int64) ? typemax(Int64) : floor(Int64, max_ρ)
-    lo_ρ > hi_ρ && return nothing
-
-    z_x = (float(x) - float(μ)) / float(σ)
-    isfinite(z_x) || return nothing
-    k_est = _clamp_round_int64(z_x, lo_ρ, hi_ρ)
-    point = k -> _affine_safe_point(μ, σ, k, x, ρ, min_x, max_x)
-
-    increasing = (σ > 0) == forward
-    k_true, k_false = increasing ? (hi_ρ, lo_ρ) : (lo_ρ, hi_ρ)
-    k_start = if forward
-        _find_boundary_toward(k -> _affine_cmp_val(μ, σ, k, x) > x, k_est, k_true, k_false)
-    else
-        _find_boundary_toward(k -> _affine_cmp_val(μ, σ, k, x) < x, k_est, k_true, k_false)
-    end
-    k_start === nothing && return nothing
-
-    bound = forward ? max_x : min_x
-    k_limit = if isfinite(bound)
-        z_b = (float(bound) - float(μ)) / float(σ)
-        isfinite(z_b) || return nothing
-        k_b = increasing ? _clamp_round_int64(z_b, k_start, hi_ρ) : _clamp_round_int64(z_b, lo_ρ, k_start)
-        if forward
-            _find_boundary_toward(k -> _affine_cmp_val(μ, σ, k, x) <= max_x, k_b, k_start, k_true)
-        else
-            _find_boundary_toward(k -> _affine_cmp_val(μ, σ, k, x) >= min_x, k_b, k_start, k_true)
-        end
-    else
-        k_true
-    end
-    k_limit === nothing && return nothing
-    return cb(point, k_start, k_limit)
-end
-
-function _with_discrete_axis(
-    cb::CB, d0::DiscreteUnivariateDistribution, x, min_x, max_x, forward::Bool
-) where {CB}
-    bounds = _integer_index_range(x, min_x, max_x, forward)
-    bounds === nothing && return nothing
-    i_start, i_limit = bounds
-    point = k -> (y = oftype(x, k); (insupport(d0, y), y))
-    return cb(point, i_start, i_limit)
-end
-
-function _refine_single_atom(d::Truncated, x, y, f::F, cmp::C, target, min_x, max_x, forward::Bool) where {F,C}
-    if forward
-        (y > x && y <= max_x) || return x
-        vy = f(d, y)
-        return isnan(vy) ? x : y
-    else
-        (y < x && y >= min_x) || return x
-        vy = f(d, y)
-        return (!isnan(vy) && cmp(vy, target)) ? y : x
-    end
-end
-
-function _refine_discrete_quantile_d0(
-    d::Truncated, d0::DiscreteAffineDistribution, x, f::F, cmp::C, target,
-    min_x, max_x, forward::Bool,
-) where {F,C}
-    μ, σ, ρ = d0.μ, d0.σ, d0.ρ
-    while ρ isa DiscreteAffineDistribution
-        μ = μ + σ * ρ.μ
-        σ = σ * ρ.σ
-        ρ = ρ.ρ
-    end
-    if iszero(σ)
-        return _refine_single_atom(d, x, oftype(x, μ), f, cmp, target, min_x, max_x, forward)
-    elseif ρ isa Dirac
-        return _refine_single_atom(d, x, oftype(x, μ + σ * ρ.value), f, cmp, target, min_x, max_x, forward)
-    end
-    res = _with_affine_rho_axis(μ, σ, ρ, x, min_x, max_x, forward) do point, i_start, i_limit
-        forward ?
-            _search_first_true(d, x, f, cmp, target, point, i_start, i_limit) :
-            _search_last_true(d, x, f, cmp, target, point, i_start, i_limit)
-    end
-    return res === nothing ? x : res
-end
-
-function _refine_discrete_quantile_d0(
-    d::Truncated, d0::DiscreteUnivariateDistribution, x, f::F, cmp::C, target,
-    min_x, max_x, forward::Bool,
-) where {F,C}
-    res = _with_discrete_axis(d0, x, min_x, max_x, forward) do point, i_start, i_limit
-        forward ?
-            _search_first_true(d, x, f, cmp, target, point, i_start, i_limit) :
-            _search_last_true(d, x, f, cmp, target, point, i_start, i_limit)
-    end
-    return res === nothing ? x : res
-end
-
-# Determine whether an evaluated tie `f(d, x) == target` spans multiple support atoms with
-# real positive mass (as opposed to an isolated evaluated tie or a genuine zero-mass run).
-function _has_positive_plateau_indexed(
-    d::Truncated, d0::DiscreteUnivariateDistribution, x,
-    f::F, target, alt_f::AF, point::G, i_start::I, i_limit::I
-) where {F,AF,G,I<:Integer}
-    valid, x_next = point(i_start)
-    valid || return false
-    v_next = f(d, x_next)
-    (isnan(v_next) || v_next != target) && return false
-    logpdf(d0, x_next) > -Inf && return true
-    x_hi = i_start == i_limit ? x_next :
-        _search_last_true(d, x_next, f, ==, target, point, _step_toward(i_start, i_limit, 1), i_limit)
-    a_lo = alt_f(d, x)
-    a_hi = alt_f(d, x_hi)
-    return !isnan(a_lo) && !isnan(a_hi) && a_lo != a_hi
-end
-
-_has_positive_plateau(::Truncated, ::Dirac, x, f, target, alt_f) = false
-function _has_positive_plateau(
-    d::Truncated, d0::DiscreteAffineDistribution, x, f::F, target, alt_f::AF
-) where {F,AF}
-    μ, σ, ρ = d0.μ, d0.σ, d0.ρ
-    while ρ isa DiscreteAffineDistribution
-        μ = μ + σ * ρ.μ
-        σ = σ * ρ.σ
-        ρ = ρ.ρ
-    end
-    (iszero(σ) || ρ isa Dirac) && return false
-    min_x, max_x = extrema(d)
-    res = _with_affine_rho_axis(μ, σ, ρ, x, min_x, max_x, true) do point, i_start, i_limit
-        _has_positive_plateau_indexed(d, d0, x, f, target, alt_f, point, i_start, i_limit)
-    end
-    return res === true
-end
-function _has_positive_plateau(
-    d::Truncated, d0::DiscreteUnivariateDistribution, x, f::F, target, alt_f::AF
-) where {F,AF}
-    min_x, max_x = extrema(d)
-    res = _with_discrete_axis(d0, x, min_x, max_x, true) do point, i_start, i_limit
-        _has_positive_plateau_indexed(d, d0, x, f, target, alt_f, point, i_start, i_limit)
-    end
-    return res === true
-end
-
-# Refine a discrete truncated inverse candidate `x` in the caller's own probability or
-# log-probability coordinate so it is the smallest support atom of `d` satisfying
-# `cmp(f(d, y), target)`. Mapping through log-probabilities and back can overshoot or
-# undershoot an exact discrete jump by a rounding step; checking `f(d, y)` directly distinguishes
-# ties from adjacent floats without introducing a tolerance, while exponential bracketing and
-# bisection over ordered support indices keep large zero-mass runs logarithmic.
-_refine_discrete_quantile(::Truncated, x, f, cmp, target) = x
-_refine_discrete_quantile(::Truncated{<:Dirac}, x, f, cmp, target) = x
+# The smallest atom `y` for which `reaches(f(d, y), target)` holds for a distribution function
+# `f`, starting from `x`. No tolerance is involved, so exact ties are distinguished from adjacent
+# numbers. If no atom reaches the target, the last one before the end of the support or before a
+# NaN is returned.
 function _refine_discrete_quantile(
-    d::Truncated{<:DiscreteUnivariateDistribution}, x, f::F, cmp::C, target
-) where {F,C}
+    d::Truncated{<:DiscreteUnivariateDistribution}, x::T, f::F, reaches::R, target::Real
+) where {T<:Real,F,R}
     (isfinite(d.logtp) && isfinite(x) && !isnan(target)) || return x
-    v = f(d, x)
-    isnan(v) && return x
-    min_x, max_x = extrema(d)
-    return _refine_discrete_quantile_d0(
-        d, d.untruncated, x, f, cmp, target, min_x, max_x, !cmp(v, target)
-    )
-end
+    fx = f(d, x)
+    isnan(fx) && return x
+    above = !reaches(fx, target)
+    atoms = _atoms_beyond(d, x, above)
+    atoms === nothing && return x
+    first, last = atoms
 
-_tail_underflows(d::Truncated, prob::AbstractFloat) =
-    prob < floatmin(prob) || (!_tp_underflows(d) && d.tp * prob < floatmin(prob))
-
-# Refine first in the caller's own coordinate; if that lands on an evaluated tie in a
-# severe-quantization extreme tail or inside an ambiguous positive-mass plateau (while
-# leaving isolated evaluated ties and genuine zero-mass runs untouched), re-refine in the
-# higher-precision complementary/log tail starting from `_quantile`'s candidate `x0`.
-function _refine_with_tail_fallback(
-    d::Truncated{<:DiscreteUnivariateDistribution}, x0,
-    f::F, cmp::C, target,
-    alt_f::AF, alt_cmp::AC, alt_target,
-    extreme_tail::Bool,
-) where {F,C,AF,AC}
-    x = _refine_discrete_quantile(d, x0, f, cmp, target)
-    (isfinite(d.logtp) && isfinite(x) && !isnan(target)) || return x
-    v = f(d, x)
-    (isnan(v) || v != target) && return x
-    if extreme_tail || _has_positive_plateau(d, d.untruncated, x, f, target, alt_f)
-        return _refine_discrete_quantile(d, x0, alt_f, alt_cmp, alt_target)
+    # whether atom `i` is on the same side of the target as `x`
+    function agrees(i)
+        y = _truncated_atom(T, d, i)
+        y === nothing && return false
+        fy = f(d, y)
+        return !isnan(fy) && reaches(fy, target) != above
     end
-    return x
+    i = agrees(first) ? _last_true(agrees, first, last) : nothing
+    if above && i != last
+        # the search ended below the first atom that reaches the target
+        next = i === nothing ? first : i + cmp(last, first)
+        y_next = _truncated_atom(T, d, next)
+        if y_next !== nothing && reaches(f(d, y_next), target)
+            i = next
+        end
+    end
+    (i === nothing || !_isatom(d.untruncated, i)) && return x
+    return convert(T, _atom(T, d.untruncated, i))
 end
 
-# Refine discrete truncated inverses in the caller's own coordinate while preserving both
-# endpoints (`0` and `1`), using log-tail space when the small tail underflows/is subnormal,
-# and disambiguating positive-mass rounded plateaus or extreme-tail ties via the smaller tail.
-_refine_quantile(::Truncated, x, p) = x
-function _refine_quantile(d::Truncated{<:DiscreteUnivariateDistribution}, x, p::Real)
-    zero(p) < p < one(p) || return x
+# whether `f` is equal to `target` not only for the atom `x` but, due to rounding, also for larger
+# atoms with mass in between, i.e. although the function `other_f` of the other tail differs
+function _isrounded_plateau(
+    d::Truncated, x::T, f::F, target::Real, other_f::G
+) where {T<:Real,F,G}
+    atoms = _atoms_beyond(d, x, true)
+    atoms === nothing && return false
+    first, last = atoms
+    function istied(i)
+        y = _truncated_atom(T, d, i)
+        return y !== nothing && f(d, y) == target
+    end
+    istied(first) || return false
+    logpdf(d.untruncated, _truncated_atom(T, d, first)) > -Inf && return true
+    a = other_f(d, x)
+    b = other_f(d, _truncated_atom(T, d, _last_true(istied, first, last)))
+    return a != b && !isnan(a) && !isnan(b)
+end
+
+# P(X ≤ x) ≥ p and P(X > x) ≤ 1 - p are the same condition, in terms of the lower and the upper tail
+const _LOWER_TAIL = (; f = cdf, logf = logcdf, reaches = >=)
+const _UPPER_TAIL = (; f = ccdf, logf = logccdf, reaches = <=)
+
+# Refine the candidate `x0` with the larger of the two tails, i.e. the one whose probability was
+# specified. Only if that is ambiguous, because the tail is equal to the target and `isextreme` or
+# on a plateau caused by rounding, use the smaller and hence more accurate tail instead.
+function _refine_larger_tail(
+    d::Truncated, x0::Real, larger::Tuple, smaller::Tuple, isextreme::Bool
+)
+    f, _, target = larger
+    x = _refine_discrete_quantile(d, x0, larger...)
+    f(d, x) == target || return x
+    isambiguous = isextreme || _isrounded_plateau(d, x, f, target, smaller[1])
+    return isambiguous ? _refine_discrete_quantile(d, x0, smaller...) : x
+end
+
+# whether the probability `p` of a tail of `d` is only accurate as a logarithm
+_tail_underflows(::Truncated, ::Real) = false
+function _tail_underflows(d::Truncated, p::AbstractFloat)
+    return p < floatmin(p) || (!_tp_underflows(d) && d.tp * p < floatmin(p))
+end
+
+# Refine the candidate `x` of the quantile for which `tail` has the probability `p`, or the
+# logarithm of the probability `logp`. The quantiles of 0 and 1 are the bounds of the support.
+_refine_quantile(::Truncated, x, p, tail, other) = x
+function _refine_quantile(
+    d::Truncated{<:DiscreteUnivariateDistribution}, x::Real, p::Real, tail, other
+)
+    0 < p < 1 || return x
     if p <= one(p) / 2
-        if p isa AbstractFloat && _tail_underflows(d, p)
-            return _refine_discrete_quantile(d, x, logcdf, >=, log(p))
-        end
-        return _refine_discrete_quantile(d, x, cdf, >=, p)
-    else
-        q = one(p) - p
-        if q isa AbstractFloat && _tail_underflows(d, q)
-            return _refine_discrete_quantile(d, x, logccdf, <=, log(q))
-        end
-        extreme = q isa AbstractFloat && q < sqrt(eps(one(p)))
-        return _refine_with_tail_fallback(d, x, cdf, >=, p, ccdf, <=, q, extreme)
+        _tail_underflows(d, p) && return _refine_quantile_log(d, x, log(p), tail, other)
+        return _refine_discrete_quantile(d, x, tail.f, tail.reaches, p)
     end
+    q = one(p) - p
+    _tail_underflows(d, q) && return _refine_quantile_log(d, x, log(q), other, tail)
+    larger = (tail.f, tail.reaches, p)
+    smaller = (other.f, other.reaches, q)
+    isextreme = q isa AbstractFloat && q < sqrt(eps(one(q)))
+    return _refine_larger_tail(d, x, larger, smaller, isextreme)
 end
 
-_refine_cquantile(::Truncated, x, q) = x
-function _refine_cquantile(d::Truncated{<:DiscreteUnivariateDistribution}, x, q::Real)
-    zero(q) < q < one(q) || return x
-    if q <= one(q) / 2
-        if q isa AbstractFloat && _tail_underflows(d, q)
-            return _refine_discrete_quantile(d, x, logccdf, <=, log(q))
-        end
-        return _refine_discrete_quantile(d, x, ccdf, <=, q)
-    else
-        p = one(q) - q
-        if p isa AbstractFloat && _tail_underflows(d, p)
-            return _refine_discrete_quantile(d, x, logcdf, >=, log(p))
-        end
-        extreme = p isa AbstractFloat && p < sqrt(eps(one(q)))
-        return _refine_with_tail_fallback(d, x, ccdf, <=, q, cdf, >=, p, extreme)
+_refine_quantile_log(::Truncated, x, logp, tail, other) = x
+function _refine_quantile_log(
+    d::Truncated{<:DiscreteUnivariateDistribution}, x::Real, logp::Real, tail, other
+)
+    -Inf < logp < 0 || return x
+    larger = (tail.logf, tail.reaches, logp)
+    if logp isa AbstractFloat && logp > -oftype(logp, logtwo)
+        smaller = (other.logf, other.reaches, log1mexp(logp))
+        logp > -floatmin(logp) && return _refine_discrete_quantile(d, x, smaller...)
+        isextreme = logp > -sqrt(eps(one(logp)))
+        return _refine_larger_tail(d, x, larger, smaller, isextreme)
     end
-end
-
-_refine_invlogcdf(::Truncated, x, lp) = x
-function _refine_invlogcdf(d::Truncated{<:DiscreteUnivariateDistribution}, x, lp::Real)
-    oftype(lp, -Inf) < lp < zero(lp) || return x
-    if lp isa AbstractFloat
-        if lp > -floatmin(lp)
-            return _refine_discrete_quantile(d, x, logccdf, <=, log1mexp(lp))
-        elseif lp > -oftype(lp, logtwo)
-            extreme = lp > -sqrt(eps(one(lp)))
-            return _refine_with_tail_fallback(d, x, logcdf, >=, lp, logccdf, <=, log1mexp(lp), extreme)
-        end
-    end
-    return _refine_discrete_quantile(d, x, logcdf, >=, lp)
-end
-
-_refine_invlogccdf(::Truncated, x, lq) = x
-function _refine_invlogccdf(d::Truncated{<:DiscreteUnivariateDistribution}, x, lq::Real)
-    oftype(lq, -Inf) < lq < zero(lq) || return x
-    if lq isa AbstractFloat
-        if lq > -floatmin(lq)
-            return _refine_discrete_quantile(d, x, logcdf, >=, log1mexp(lq))
-        elseif lq > -oftype(lq, logtwo)
-            extreme = lq > -sqrt(eps(one(lq)))
-            return _refine_with_tail_fallback(d, x, logccdf, <=, lq, logcdf, >=, log1mexp(lq), extreme)
-        end
-    end
-    return _refine_discrete_quantile(d, x, logccdf, <=, lq)
+    return _refine_discrete_quantile(d, x, larger...)
 end
 
 # the probabilities are promoted with `logtp` first, so that e.g. a `Float32` probability does
@@ -854,25 +457,23 @@ end
 function quantile(d::Truncated, p::Real)
     p, _ = promote(p, d.logtp)
     x = _quantile(d, log(p), log1p(-p))
-    return _refine_quantile(d, x, p)
+    return _refine_quantile(d, x, p, _LOWER_TAIL, _UPPER_TAIL)
 end
 function cquantile(d::Truncated, q::Real)
     q, _ = promote(q, d.logtp)
     x = _quantile(d, log1p(-q), log(q))
-    return _refine_cquantile(d, x, q)
+    return _refine_quantile(d, x, q, _UPPER_TAIL, _LOWER_TAIL)
 end
 function invlogcdf(d::Truncated, lp::Real)
     lp, _ = promote(lp, d.logtp)
     x = _quantile(d, lp, log1mexp(lp))
-    return _refine_invlogcdf(d, x, lp)
+    return _refine_quantile_log(d, x, lp, _LOWER_TAIL, _UPPER_TAIL)
 end
 function invlogccdf(d::Truncated, lq::Real)
     lq, _ = promote(lq, d.logtp)
     x = _quantile(d, log1mexp(lq), lq)
-    return _refine_invlogccdf(d, x, lq)
+    return _refine_quantile_log(d, x, lq, _UPPER_TAIL, _LOWER_TAIL)
 end
-
-pdf(d::Truncated, x::Real) = exp(logpdf(d, x))
 
 function logpdf(d::Truncated, x::Real)
     result = logpdf(d.untruncated, x) - d.logtp
