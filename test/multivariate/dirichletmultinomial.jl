@@ -149,12 +149,14 @@ end
         lp = @inferred logpdf(d_valid, x)
         @test isfinite(lp)
         @test lp === ref
+        @test insupport(d_valid, x)
         @test pdf(d_valid, x) === exp(ref)
         X = hcat(x, x)
         @test loglikelihood(d_valid, X) ≈ 2 * ref
 
         for n_bad in (n - 1, n + 1)
             d_bad = DirichletMultinomial(n_bad, ones(2))
+            @test !insupport(d_bad, x)
             @test logpdf(d_bad, x) === -Inf
             @test pdf(d_bad, x) === 0.0
             @test loglikelihood(d_bad, X) === -Inf

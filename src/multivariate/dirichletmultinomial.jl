@@ -77,26 +77,19 @@ end
 
 
 # Evaluation
-function insupport(d::DirichletMultinomial, x::AbstractVector{T}) where T<:Real
-    k = length(d)
-    length(x) == k || return false
-    for xi in x
-        (isinteger(xi) && xi >= 0) || return false
-    end
-    return sum(x) == ntrials(d)
-end
-function _has_valid_counts(d::DirichletMultinomial, x::AbstractVector{<:Real})
+function insupport(d::DirichletMultinomial, x::AbstractVector{<:Real})
     length(x) == length(d) || return false
-    rem = ntrials(d)
+    # count down the remaining trials exactly, since a sum of low-precision counts can be rounded
+    remaining = ntrials(d)
     for xi in x
-        (isinteger(xi) && 0 <= xi <= rem) || return false
-        rem -= trunc(Int, xi)
+        (isinteger(xi) && 0 <= xi <= remaining) || return false
+        remaining -= trunc(Int, xi)
     end
-    return iszero(rem)
+    return iszero(remaining)
 end
 function _logpdf(d::DirichletMultinomial{S}, x::AbstractVector{T}) where {T<:Real, S<:Real}
     R = promote_type(float(S), float(T))
-    _has_valid_counts(d, x) || return -R(Inf)
+    insupport(d, x) || return -R(Inf)
     c = loggamma(S(d.n + 1)) + loggamma(d.α0) - loggamma(d.n + d.α0)
     for j in eachindex(x)
         xj, αj = x[j], d.α[j]
