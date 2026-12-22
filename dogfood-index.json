@@ -3,14 +3,14 @@
   "line": {
     "repo": "nsiccha/Distributions.jl",
     "ref": "dogfood",
-    "sha": "11dbfaccf4a3d1bd110a83a301f072d75c79cbc7"
+    "sha": "4a09a8b29fba6c034e2a0931a5388cae1e5ad396"
   },
   "upstream": {
     "repo": "JuliaStats/Distributions.jl",
     "ref": "master",
     "sha": "f530f1b2b5e4a5548c331bf54271e3620f7dc975"
   },
-  "prepared_at": "2026-12-20T11:18:48Z",
+  "prepared_at": "2026-12-22T09:50:13Z",
   "problems": [
     {
       "id": "dirichlet-multinomial-support",
@@ -45,9 +45,16 @@
             "original": [
               "5a7107341c54f2a514729c7dc955b831ed659159"
             ]
+          },
+          {
+            "sha": "4a09a8b29fba6c034e2a0931a5388cae1e5ad396",
+            "title": "Count exactly in the support check of DirichletMultinomial",
+            "original": [
+              "4a09a8b29fba6c034e2a0931a5388cae1e5ad396"
+            ]
           }
         ],
-        "why_together": "The first commit adds the support guard in _logpdf and regression tests for invalid counts, dimensions and result types. The follow-up replaces the guard's call to inherited insupport with an exact remaining-integer check so Float32/Float16 exact integer counts whose floating-point sum rounds away from n are accepted (matching the unguarded density) while adjacent invalid totals, ordinary wrong totals and oversized counts stay rejected, leaving inherited insupport and log-gamma precision unchanged."
+        "why_together": "The first commit adds the support guard in _logpdf and regression tests for invalid counts, dimensions and result types. The follow-up replaces the guard's call to inherited insupport with an exact remaining-integer check so Float32/Float16 exact integer counts whose floating-point sum rounds away from n are accepted (matching the unguarded density) while adjacent invalid totals, ordinary wrong totals and oversized counts stay rejected, leaving inherited insupport and log-gamma precision unchanged. The third moves that exact count to insupport and calls it from _logpdf, so that both agree. The inherited insupport rejected Float16[1024, 1025] for 2049 trials and accepted it for 2048."
       },
       "depends_on": [],
       "requires": [],
@@ -62,6 +69,16 @@
           ],
           "result": "passed",
           "detail": "Fresh-load forced-bounds run on 5a7107341c54 passed 287 of 287 checks in test/multivariate/dirichletmultinomial.jl (258 existing plus 29 new checks for Float32 [8388608,8388609] at n=16777217 and Float16 [1024,1025] at n=2049 matching the unguarded arithmetic single and batched, adjacent invalid totals n-1/n+1 rejected as -Inf, ordinary wrong totals rejected, and oversized counts rejected without overflow). Warmed logpdf allocated 0 bytes; inherited insupport and log-gamma arithmetic remain unchanged. Combined focused selection passed 15,578 of 15,578. Full suite and other Julia versions were not run."
+        },
+        {
+          "base": "11dbfaccf4a3d1bd110a83a301f072d75c79cbc7",
+          "julia": "1.10.12",
+          "bounds": "default",
+          "tests": [
+            "test/multivariate/dirichletmultinomial.jl"
+          ],
+          "result": "passed",
+          "detail": "293 of 293 checks passed in test/multivariate/dirichletmultinomial.jl, including agreement of insupport and logpdf for low-precision counts with the exact and the adjacent totals. The full suite, forced bounds checks and other Julia versions were not run."
         }
       ]
     },
@@ -120,9 +137,16 @@
             "original": [
               "11dbfaccf4a3d1bd110a83a301f072d75c79cbc7"
             ]
+          },
+          {
+            "sha": "572e72570277eda1ee6ff980b1ff1ef934dd81ae",
+            "title": "Share one index search between the discrete truncated quantiles",
+            "original": [
+              "572e72570277eda1ee6ff980b1ff1ef934dd81ae"
+            ]
           }
         ],
-        "why_together": "Four commits applied in order. The first updates the cached mass, forward functions and inverse functions together. The second keeps the complementary CDF exactly one at the lower bound of a distribution without mass there and caps the log functions at zero. The third adds discrete truncated inverse refinement and evaluates above-median one-sided lower truncation mass directly via _ccdf_inclusive. The fourth preserves both endpoints (0 and 1), refines first in the caller's own coordinate (keeping isolated evaluated ties and genuine zero-mass runs intact) while switching to the higher-precision complementary or log tail when the small tail underflows/is subnormal or an evaluated tie in the larger half sits inside a positive-mass rounding plateau or extreme-tail quantization regime, and replaces linear stepping with an O(1) immediate-neighbor fast path plus overflow-safe exponential bracketing and binary search over ordered support indices (O(log n) on zero-mass runs). When applying the first patch to 0.25.136, keep the upstream project version."
+        "why_together": "Five commits applied in order. The first updates the cached mass, forward functions and inverse functions together. The second keeps the complementary CDF exactly one at the lower bound of a distribution without mass there and caps the log functions at zero. The third adds discrete truncated inverse refinement and evaluates above-median one-sided lower truncation mass directly via _ccdf_inclusive. The fourth preserves both endpoints (0 and 1), refines first in the caller's own coordinate (keeping isolated evaluated ties and genuine zero-mass runs intact) while switching to the higher-precision complementary or log tail when the small tail underflows/is subnormal or an evaluated tie in the larger half sits inside a positive-mass rounding plateau or extreme-tail quantization regime, and replaces linear stepping with an O(1) immediate-neighbor fast path plus overflow-safe exponential bracketing and binary search over ordered support indices (O(log n) on zero-mass runs). The fifth replaces the separate searches for integer, tabulated and affine supports by one search over integer indices shared by all four inverses. It keeps the rules for choosing an atom, computes atoms in the type of the quantile and searches beyond integers missing from a support. When applying the first patch to 0.25.136, keep the upstream project version."
       },
       "depends_on": [],
       "requires": [],
@@ -147,6 +171,26 @@
           ],
           "result": "passed",
           "detail": "Fresh-load forced-bounds run on 11dbfaccf4a3 passed 11,669 of 11,669 assertions: 69 of 69 on verbatim parent-acceptance.jl (upper endpoints preserved for Geometric(0.5) upper=10/100/10000; direct probability-array worst read count 14,395 vs 4,208,648 at gap=4096 across plain/uneven/reverse/forward shapes), 30 of 30 on verbatim plateau.jl (all 15 Geometric(p) cases for p in (1/4,1/8,1/16,1/64,1/512) and t=prevfloat(1.0,n) for n in (1,2,4) matching 256-bit conditional survival across all four inverses), 6 of 6 on verbatim compare-grid.jl (eval_errors=[0 0 0; 0 0 0] and open_errors=0 on both Float32 and Float64 218-case dyadic grids; Poisson(2.0; lower=100) quantile=[100,100,101] matching 256-bit recurrence and Poisson(100.0; lower=100) cquantile=[100,100,101]), 9,220 of 9,220 in test/truncate.jl (including restored per-coordinate dyadic and Poisson checks, mirror lower-tail plateaus, NegativeBinomial(3,0.2), subnormal Geometric(0.125), width-1 Geometric(0.3), mid-range Geometric(1e-15) plateau at 31/32, zero-interleaved positive plateau, 1-2^-30 exact tie, deterministic O(log n) evaluation counts and ordinary +/-1 O(1) fast path), 552 of 552 in test/truncated/lognormal.jl, 1,081 of 1,081 in test/censored.jl, 287 of 287 in test/multivariate/dirichletmultinomial.jl, 398 of 398 in specialized truncated files, and 26 of 26 warmed 0-byte allocation, ForwardDiff continuous-Truncated and scope checks (Project.toml untouched vs 7beed552 and 5a710734; single commit touching only src/truncate.jl and test/truncate.jl). Full suite, other Julia versions and downstream apps were not run."
+        },
+        {
+          "base": "11dbfaccf4a3d1bd110a83a301f072d75c79cbc7",
+          "julia": "1.10.12",
+          "bounds": "default",
+          "tests": [
+            "test/truncate.jl",
+            "test/truncated/normal.jl",
+            "test/truncated/exponential.jl",
+            "test/truncated/uniform.jl",
+            "test/truncated/discrete_uniform.jl",
+            "test/censored.jl",
+            "test/univariate/locationscale.jl",
+            "test/univariate/discrete/discretenonparametric.jl",
+            "test/aqua.jl",
+            "parent-acceptance.jl, plateau.jl and compare-grid.jl of 12 December 2026",
+            "Comparison of all four inverses with the previous revision"
+          ],
+          "result": "passed",
+          "detail": "9,956 of 9,956 checks passed in test/truncate.jl, 398 in the specialised truncations, 1,081 in test/censored.jl, 2,950 in test/univariate/locationscale.jl, 315 in test/univariate/discrete/discretenonparametric.jl and 11 in test/aqua.jl. The acceptance scripts passed 69 and 30 checks, and compare-grid.jl found no wrong evaluated tie. Every value and error of quantile, cquantile, invlogcdf and invlogccdf agreed bit for bit with the previous revision on a grid of about 250 truncated distributions. Quantiles of Float32 affine transformations of a Geometric distribution that were one atom off are corrected and tested. The full suite, forced bounds checks and other Julia versions were not run."
         }
       ]
     },
@@ -205,9 +249,16 @@
             "original": [
               "11dbfaccf4a3d1bd110a83a301f072d75c79cbc7"
             ]
+          },
+          {
+            "sha": "572e72570277eda1ee6ff980b1ff1ef934dd81ae",
+            "title": "Share one index search between the discrete truncated quantiles",
+            "original": [
+              "572e72570277eda1ee6ff980b1ff1ef934dd81ae"
+            ]
           }
         ],
-        "why_together": "The first tail commit supplies the strict endpoint handling and inclusive normalization with a discrete reference test. The second restores the exact value one at the lower bound for distributions without mass there. The third keeps above-median one-sided lower truncation mass exact and adds discrete truncated inverse refinement. The fourth preserves upper endpoints, isolated evaluated ties, and interior/subnormal tail mass across all four inverse coordinates while making discrete refinement logarithmic on large zero-mass runs. Apply all four once for all truncation-tail entries. When applying the first commit to 0.25.136, keep the upstream project version."
+        "why_together": "The first tail commit supplies the strict endpoint handling and inclusive normalization with a discrete reference test. The second restores the exact value one at the lower bound for distributions without mass there. The third keeps above-median one-sided lower truncation mass exact and adds discrete truncated inverse refinement. The fourth preserves upper endpoints, isolated evaluated ties, and interior/subnormal tail mass across all four inverse coordinates while making discrete refinement logarithmic on large zero-mass runs. The fifth replaces the separate searches for integer, tabulated and affine supports by one search over integer indices shared by all four inverses. It keeps the rules for choosing an atom, computes atoms in the type of the quantile and searches beyond integers missing from a support. Apply all five once for all truncation-tail entries. When applying the first commit to 0.25.136, keep the upstream project version."
       },
       "depends_on": [],
       "requires": [],
@@ -232,6 +283,26 @@
           ],
           "result": "passed",
           "detail": "Fresh-load forced-bounds run on 11dbfaccf4a3 passed 11,669 of 11,669 assertions: 69 of 69 on verbatim parent-acceptance.jl (upper endpoints preserved for Geometric(0.5) upper=10/100/10000; direct probability-array worst read count 14,395 vs 4,208,648 at gap=4096 across plain/uneven/reverse/forward shapes), 30 of 30 on verbatim plateau.jl (all 15 Geometric(p) cases for p in (1/4,1/8,1/16,1/64,1/512) and t=prevfloat(1.0,n) for n in (1,2,4) matching 256-bit conditional survival across all four inverses), 6 of 6 on verbatim compare-grid.jl (eval_errors=[0 0 0; 0 0 0] and open_errors=0 on both Float32 and Float64 218-case dyadic grids; Poisson(2.0; lower=100) quantile=[100,100,101] matching 256-bit recurrence and Poisson(100.0; lower=100) cquantile=[100,100,101]), 9,220 of 9,220 in test/truncate.jl (including restored per-coordinate dyadic and Poisson checks, mirror lower-tail plateaus, NegativeBinomial(3,0.2), subnormal Geometric(0.125), width-1 Geometric(0.3), mid-range Geometric(1e-15) plateau at 31/32, zero-interleaved positive plateau, 1-2^-30 exact tie, deterministic O(log n) evaluation counts and ordinary +/-1 O(1) fast path), 552 of 552 in test/truncated/lognormal.jl, 1,081 of 1,081 in test/censored.jl, 287 of 287 in test/multivariate/dirichletmultinomial.jl, 398 of 398 in specialized truncated files, and 26 of 26 warmed 0-byte allocation, ForwardDiff continuous-Truncated and scope checks (Project.toml untouched vs 7beed552 and 5a710734; single commit touching only src/truncate.jl and test/truncate.jl). Full suite, other Julia versions and downstream apps were not run."
+        },
+        {
+          "base": "11dbfaccf4a3d1bd110a83a301f072d75c79cbc7",
+          "julia": "1.10.12",
+          "bounds": "default",
+          "tests": [
+            "test/truncate.jl",
+            "test/truncated/normal.jl",
+            "test/truncated/exponential.jl",
+            "test/truncated/uniform.jl",
+            "test/truncated/discrete_uniform.jl",
+            "test/censored.jl",
+            "test/univariate/locationscale.jl",
+            "test/univariate/discrete/discretenonparametric.jl",
+            "test/aqua.jl",
+            "parent-acceptance.jl, plateau.jl and compare-grid.jl of 12 December 2026",
+            "Comparison of all four inverses with the previous revision"
+          ],
+          "result": "passed",
+          "detail": "9,956 of 9,956 checks passed in test/truncate.jl, 398 in the specialised truncations, 1,081 in test/censored.jl, 2,950 in test/univariate/locationscale.jl, 315 in test/univariate/discrete/discretenonparametric.jl and 11 in test/aqua.jl. The acceptance scripts passed 69 and 30 checks, and compare-grid.jl found no wrong evaluated tie. Every value and error of quantile, cquantile, invlogcdf and invlogccdf agreed bit for bit with the previous revision on a grid of about 250 truncated distributions. Quantiles of Float32 affine transformations of a Geometric distribution that were one atom off are corrected and tested. The full suite, forced bounds checks and other Julia versions were not run."
         }
       ]
     },
@@ -282,9 +353,16 @@
             "original": [
               "11dbfaccf4a3d1bd110a83a301f072d75c79cbc7"
             ]
+          },
+          {
+            "sha": "572e72570277eda1ee6ff980b1ff1ef934dd81ae",
+            "title": "Share one index search between the discrete truncated quantiles",
+            "original": [
+              "572e72570277eda1ee6ff980b1ff1ef934dd81ae"
+            ]
           }
         ],
-        "why_together": "The first tail commit supplies the shared quantile code and discrete inversion tests. The second corrects the complementary CDF at the lower bound. The third fixes rounding overshoot and undershoot of the log-space inverse transform at exact discrete CDF jumps across all four inverse functions. The fourth preserves both endpoints and isolated evaluated ties while disambiguating positive-mass rounding plateaus and extreme-tail/subnormal ties via the smaller or log tail (treating genuine zero-mass runs separately), and replaces linear stepping with an O(1) fast path plus logarithmic exponential bracketing and binary search across ordered discrete supports (including sparse, affine, integer and zero-mass cases) while keeping inherited zero-probability endpoint behavior unchanged. When applying the first commit to 0.25.136, keep the upstream project version."
+        "why_together": "The first tail commit supplies the shared quantile code and discrete inversion tests. The second corrects the complementary CDF at the lower bound. The third fixes rounding overshoot and undershoot of the log-space inverse transform at exact discrete CDF jumps across all four inverse functions. The fourth preserves both endpoints and isolated evaluated ties while disambiguating positive-mass rounding plateaus and extreme-tail/subnormal ties via the smaller or log tail (treating genuine zero-mass runs separately), and replaces linear stepping with an O(1) fast path plus logarithmic exponential bracketing and binary search across ordered discrete supports (including sparse, affine, integer and zero-mass cases) while keeping inherited zero-probability endpoint behavior unchanged. The fifth replaces the separate searches for integer, tabulated and affine supports by one search over integer indices shared by all four inverses. It keeps the rules for choosing an atom, computes atoms in the type of the quantile and searches beyond integers missing from a support. When applying the first commit to 0.25.136, keep the upstream project version."
       },
       "depends_on": [],
       "requires": [],
@@ -309,6 +387,26 @@
           ],
           "result": "passed",
           "detail": "Fresh-load forced-bounds run on 11dbfaccf4a3 passed 11,669 of 11,669 assertions: 69 of 69 on verbatim parent-acceptance.jl (upper endpoints preserved for Geometric(0.5) upper=10/100/10000; direct probability-array worst read count 14,395 vs 4,208,648 at gap=4096 across plain/uneven/reverse/forward shapes), 30 of 30 on verbatim plateau.jl (all 15 Geometric(p) cases for p in (1/4,1/8,1/16,1/64,1/512) and t=prevfloat(1.0,n) for n in (1,2,4) matching 256-bit conditional survival across all four inverses), 6 of 6 on verbatim compare-grid.jl (eval_errors=[0 0 0; 0 0 0] and open_errors=0 on both Float32 and Float64 218-case dyadic grids; Poisson(2.0; lower=100) quantile=[100,100,101] matching 256-bit recurrence and Poisson(100.0; lower=100) cquantile=[100,100,101]), 9,220 of 9,220 in test/truncate.jl (including restored per-coordinate dyadic and Poisson checks, mirror lower-tail plateaus, NegativeBinomial(3,0.2), subnormal Geometric(0.125), width-1 Geometric(0.3), mid-range Geometric(1e-15) plateau at 31/32, zero-interleaved positive plateau, 1-2^-30 exact tie, deterministic O(log n) evaluation counts and ordinary +/-1 O(1) fast path), 552 of 552 in test/truncated/lognormal.jl, 1,081 of 1,081 in test/censored.jl, 287 of 287 in test/multivariate/dirichletmultinomial.jl, 398 of 398 in specialized truncated files, and 26 of 26 warmed 0-byte allocation, ForwardDiff continuous-Truncated and scope checks (Project.toml untouched vs 7beed552 and 5a710734; single commit touching only src/truncate.jl and test/truncate.jl). Full suite, other Julia versions and downstream apps were not run."
+        },
+        {
+          "base": "11dbfaccf4a3d1bd110a83a301f072d75c79cbc7",
+          "julia": "1.10.12",
+          "bounds": "default",
+          "tests": [
+            "test/truncate.jl",
+            "test/truncated/normal.jl",
+            "test/truncated/exponential.jl",
+            "test/truncated/uniform.jl",
+            "test/truncated/discrete_uniform.jl",
+            "test/censored.jl",
+            "test/univariate/locationscale.jl",
+            "test/univariate/discrete/discretenonparametric.jl",
+            "test/aqua.jl",
+            "parent-acceptance.jl, plateau.jl and compare-grid.jl of 12 December 2026",
+            "Comparison of all four inverses with the previous revision"
+          ],
+          "result": "passed",
+          "detail": "9,956 of 9,956 checks passed in test/truncate.jl, 398 in the specialised truncations, 1,081 in test/censored.jl, 2,950 in test/univariate/locationscale.jl, 315 in test/univariate/discrete/discretenonparametric.jl and 11 in test/aqua.jl. The acceptance scripts passed 69 and 30 checks, and compare-grid.jl found no wrong evaluated tie. Every value and error of quantile, cquantile, invlogcdf and invlogccdf agreed bit for bit with the previous revision on a grid of about 250 truncated distributions. Quantiles of Float32 affine transformations of a Geometric distribution that were one atom off are corrected and tested. The full suite, forced bounds checks and other Julia versions were not run."
         }
       ]
     },
@@ -360,9 +458,16 @@
             "original": [
               "8453902d600761e1a032efbb41cb24f9637a11bd"
             ]
+          },
+          {
+            "sha": "f53d0bc93a5458a8e4c45f74d3538469c321ac54",
+            "title": "Use one mean and variance for both sides of a truncated LogNormal",
+            "original": [
+              "f53d0bc93a5458a8e4c45f74d3538469c321ac54"
+            ]
           }
         ],
-        "why_together": "The first commit adds the one-sided truncated LogNormal moment methods, documentation and high-precision regression tests. The second replaces the handwritten quadrature table with QuadGK.gauss(8) stored in immutable StaticArrays constants. The third shares a scaled variance helper across both sides using (m * sqrt(expm1(D)))^2 with an exp(2 * logm + logexpm1(D)) fallback so representable extreme-scale variances remain finite without sacrificing ordinary precision, derivatives or zero allocations. Include the tail-mass repair when densities at extreme cutoffs are also needed; keep the upstream project version when applying the first commit to 0.25.136."
+        "why_together": "The first commit adds the one-sided truncated LogNormal moment methods, documentation and high-precision regression tests. The second replaces the handwritten quadrature table with QuadGK.gauss(8) stored in immutable StaticArrays constants. The third shares a scaled variance helper across both sides using (m * sqrt(expm1(D)))^2 with an exp(2 * logm + logexpm1(D)) fallback so representable extreme-scale variances remain finite without sacrificing ordinary precision, derivatives or zero allocations. The fourth writes the mirrored formulas for a lower and an upper bound once. A lower bound of Inf now gives NaN for a zero scale too. Include the tail-mass repair when densities at extreme cutoffs are also needed; keep the upstream project version when applying the first commit to 0.25.136."
       },
       "depends_on": [],
       "requires": [],
@@ -378,6 +483,17 @@
           ],
           "result": "passed",
           "detail": "Fresh-load forced-bounds run on 5a7107341c54 passed 552 of 552 checks in test/truncated/lognormal.jl (504 existing accuracy/quadrature/type/first-derivative checks plus 48 extreme-scale, unit-scaling, censored, Float32 and extreme-scale ForwardDiff checks) and 1,081 of 1,081 in test/censored.jl. Verified finite variances against 512-bit references at lower exp(358) (3.282193394045567e304, censored 3.077292326497439e304), upper 1 at mu=-900 (4.906713927148403e-198, censored 9.813427854296527e-198), upper exp(150) at mu=-1450 (7.101304112066889e-220), upper exp(500) at mu=-2000 (2.1288548007813003e-111), and Float32 counterparts; warmed ordinary and extreme Float32/Float64 var calls allocated 0 bytes. Combined focused selection passed 15,578 of 15,578. Full suite and other Julia versions were not run."
+        },
+        {
+          "base": "11dbfaccf4a3d1bd110a83a301f072d75c79cbc7",
+          "julia": "1.10.12",
+          "bounds": "default",
+          "tests": [
+            "test/truncated/lognormal.jl",
+            "test/censored.jl"
+          ],
+          "result": "passed",
+          "detail": "554 of 554 checks passed in test/truncated/lognormal.jl and 1,081 of 1,081 in test/censored.jl. The full suite, forced bounds checks and other Julia versions were not run."
         }
       ]
     },
