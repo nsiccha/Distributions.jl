@@ -92,10 +92,10 @@ end
         end
         @test mean(truncated(d0; upper=Inf)) == mean(d0)
         @test var(truncated(d0; upper=Inf)) == var(d0)
-        # an upper bound outside of the support leaves no mass
-        for u in (0.0, -1.0)
-            @test isnan(mean(truncated(d0; upper=u)))
-            @test isnan(var(truncated(d0; upper=u)))
+        # an upper bound below or a lower bound above the support leaves no mass
+        for d in (truncated(d0; upper=0.0), truncated(d0; upper=-1.0), truncated(d0; lower=Inf))
+            @test isnan(mean(d))
+            @test isnan(var(d))
         end
     end
 

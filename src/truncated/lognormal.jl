@@ -19,7 +19,8 @@
 #
 # An upper bound u > 0 with b = (log(u) - μ) / σ mirrors the lower bound: since Z ≤ b if and only
 # if -Z ≥ -b, E[X^k | X ≤ u] = u^k M(kσ - b) / M(-b), and D is the same second difference centred
-# at c = σ - b.
+# at c = σ - b. Hence with s = 1 for a lower and s = -1 for an upper bound x, both cases are
+#     E[X^k] = x^k M(z - ksσ) / M(z),    c = z - sσ,    z = s (log(x) - μ) / σ.
 
 # Variance of the standard normal distribution truncated to [z, ∞) (for finite z).
 function _tnvar_lower(z::Real)
@@ -101,98 +102,66 @@ function _tlognormal_var(m::Real, logm::Real, c::Real, σ::Real)
     end
 end
 
-# Mean, log-mean, and second-difference centre c = a - σ of `truncated(LogNormal(μ, σ); lower=l)`
-# for l > 0 and σ > 0.
-function _tlognormal_lower_mean(μ::Real, σ::Real, l::Real)
-    logl = log(l)
-    a = (logl - μ) / σ
-    if a ≥ σ
-        # l M(a - σ) / M(a), with both arguments of erfcx nonnegative
-        r = erfcx((a - σ) * invsqrt2) / erfcx(a * invsqrt2)
-        m = l * r
-        logm = logl + (_isnormal_pos(r) ? log(r) : logerfcx((a - σ) * invsqrt2) - logerfcx(a * invsqrt2))
+# Mean, log-mean, and second-difference centre c of the log-normal distribution truncated at a bound
+# 0 < x < ∞, for σ > 0. The bound is a lower bound for s = 1 and an upper bound for s = -1.
+function _tlognormal_mean(μ::Real, σ::Real, x::Real, s::Int)
+    logx = log(x)
+    z = s * (logx - μ) / σ
+    c = z - s * σ
+    if min(z, c) ≥ 0
+        # x M(c) / M(z), with both arguments of erfcx nonnegative
+        r = erfcx(c * invsqrt2) / erfcx(z * invsqrt2)
+        m = x * r
+        logm = logx + (_isnormal_pos(r) ? log(r) : logerfcx(c * invsqrt2) - logerfcx(z * invsqrt2))
     else
-        logm = μ + σ^2 / 2 + (normlogccdf(a - σ) - normlogccdf(a))
+        logm = μ + σ^2 / 2 + (normlogccdf(c) - normlogccdf(z))
         m = exp(logm)
     end
-    return m, logm, a - σ
-end
-
-# Mean, log-mean, and second-difference centre c = σ - b of `truncated(LogNormal(μ, σ); upper=u)`
-# for u > 0 and σ > 0.
-function _tlognormal_upper_mean(μ::Real, σ::Real, u::Real)
-    logu = log(u)
-    b = (logu - μ) / σ
-    if b ≤ 0
-        # u M(σ - b) / M(-b), with both arguments of erfcx nonnegative
-        r = erfcx((σ - b) * invsqrt2) / erfcx(-b * invsqrt2)
-        m = u * r
-        logm = logu + (_isnormal_pos(r) ? log(r) : logerfcx((σ - b) * invsqrt2) - logerfcx(-b * invsqrt2))
-    else
-        logm = μ + σ^2 / 2 + (normlogcdf(b - σ) - normlogcdf(b))
-        m = exp(logm)
-    end
-    return m, logm, σ - b
+    return m, logm, c
 end
 
 ### statistics
 
-function mean(d::LeftTruncated{<:LogNormal,Continuous,T}) where {T<:Real}
+const OneSidedTruncatedLogNormal{T<:Real} = Union{
+    LeftTruncated{<:LogNormal,Continuous,T},RightTruncated{<:LogNormal,Continuous,T}
+}
+
+# the bound x and its side s, as in `_tlognormal_mean`
+_bound_and_side(d::LeftTruncated) = d.lower, 1
+_bound_and_side(d::RightTruncated) = d.upper, -1
+
+# whether all of the support satisfies the bound
+_truncates_nothing(d::LeftTruncated{<:LogNormal}) = !(d.lower > 0)
+_truncates_nothing(d::RightTruncated{<:LogNormal}) = d.upper == Inf
+
+function mean(d::OneSidedTruncatedLogNormal{T}) where {T<:Real}
     d0 = d.untruncated
     μ, σ = params(d0)
-    l = d.lower
-    if !(l > 0)
-        # the bound is not in the interior of the support
+    x, s = _bound_and_side(d)
+    if _truncates_nothing(d)
         return T(mean(d0))
+    elseif !(0 < x < Inf)
+        # the truncated distribution has no mass
+        return T(NaN)
     elseif iszero(σ)
         return T(clamp(exp(μ), extrema(d)...))
     end
-    m, _, _ = _tlognormal_lower_mean(μ, σ, l)
+    m, _, _ = _tlognormal_mean(μ, σ, x, s)
     return T(m)
 end
 
-function var(d::LeftTruncated{<:LogNormal,Continuous,T}) where {T<:Real}
+function var(d::OneSidedTruncatedLogNormal{T}) where {T<:Real}
     d0 = d.untruncated
     μ, σ = params(d0)
-    l = d.lower
-    if !(l > 0)
-        # the bound is not in the interior of the support
+    x, s = _bound_and_side(d)
+    if _truncates_nothing(d)
         return T(var(d0))
+    elseif !(0 < x < Inf)
+        # the truncated distribution has no mass
+        return T(NaN)
     elseif iszero(σ)
         return zero(T)
     end
-    m, logm, c = _tlognormal_lower_mean(μ, σ, l)
-    return T(_tlognormal_var(m, logm, c, σ))
-end
-
-function mean(d::RightTruncated{<:LogNormal,Continuous,T}) where {T<:Real}
-    d0 = d.untruncated
-    μ, σ = params(d0)
-    u = d.upper
-    if !(u > 0)
-        # the truncated distribution has no mass
-        return T(NaN)
-    elseif isinf(u)
-        return T(mean(d0))
-    elseif iszero(σ)
-        return T(clamp(exp(μ), extrema(d)...))
-    end
-    m, _, _ = _tlognormal_upper_mean(μ, σ, u)
-    return T(m)
-end
-
-function var(d::RightTruncated{<:LogNormal,Continuous,T}) where {T<:Real}
-    d0 = d.untruncated
-    μ, σ = params(d0)
-    u = d.upper
-    if !(u > 0)
-        # the truncated distribution has no mass
-        return T(NaN)
-    elseif isinf(u)
-        return T(var(d0))
-    elseif iszero(σ)
-        return zero(T)
-    end
-    m, logm, c = _tlognormal_upper_mean(μ, σ, u)
+    m, logm, c = _tlognormal_mean(μ, σ, x, s)
     return T(_tlognormal_var(m, logm, c, σ))
 end
